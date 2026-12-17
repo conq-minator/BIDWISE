@@ -24,6 +24,19 @@ When a company receives a Request for Proposal (RFP), the sales and engineering 
 
 ---
 
+## How Hindsight Fits In
+
+Most AI proposal tools rely on plain vector search or one-off prompts. They can pull a paragraph that looks similar, but they have no way of knowing whether that pricing table or compliance section actually helped win or lose past deals.
+
+BidWise uses **Hindsight** (`https://api.hindsight.ai`) as its persistent memory layer across the entire workflow:
+
+- **Knowledge Banks (`kb-*`) keep source material intact:** Past winning proposals, technical appendices, and SLA terms are ingested into a Hindsight Knowledge Bank so drafts cite exact approved passages rather than rewriting them from memory.
+- **Memory Banks (`mb-*`) track what actually happened:** Deal outcomes, client preferences, Deal Owner performance, and competitor loss debriefs are stored via `retain()` and `retainBatch()` with their original timestamps.
+- **Multi-signal `recall()` and `reflect()`:** When a new RFP arrives, Hindsight retrieves relevant past experiences, observations, and competitor gaps across semantic, keyword, entity, and temporal channels—and synthesizes them into live Playbook Mental Models.
+- **Immediate closed-loop learning:** Logging a new win or loss in `/debriefs` retains that experience into Hindsight and refreshes the industry's Mental Model, so the next proposal draft immediately reflects the new lesson.
+
+---
+
 ## Real-World Industry Evidence (Why This Problem Matters)
 
 The pain BidWise solves is documented across B2B presales benchmarks:

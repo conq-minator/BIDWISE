@@ -100,10 +100,42 @@ export default function AboutPage() {
         </div>
       </section>
 
+      {/* How Hindsight Powers BidWise */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-zinc-900">
+          2. How Hindsight Powers BidWise
+        </h2>
+        <div className="rounded-lg border border-zinc-200 bg-white p-5 text-xs leading-relaxed text-zinc-700 space-y-3">
+          <p>
+            Standard RAG or chat history only matches similar words—it cannot tell the difference between a clause that appeared in three losing bids and one that closed a $200k deal. BidWise uses <strong>Hindsight</strong> (<code>https://api.hindsight.ai</code>) as its persistent memory layer so the system actually learns from outcomes over time.
+          </p>
+          <div className="grid gap-3 pt-1 md:grid-cols-3">
+            <div className="rounded-md border border-zinc-100 bg-zinc-50 p-3">
+              <div className="font-semibold text-zinc-900">Dual-Bank Separation</div>
+              <p className="mt-1 text-zinc-600">
+                Approved winning proposals and SLAs stay unmodified in a <strong>Knowledge Bank</strong> (<code>kb-*</code>) for exact citations, while deal debriefs and competitor tactics live in a <strong>Memory Bank</strong> (<code>mb-*</code>).
+              </p>
+            </div>
+            <div className="rounded-md border border-zinc-100 bg-zinc-50 p-3">
+              <div className="font-semibold text-zinc-900">TEMPR Recall &amp; Reflect</div>
+              <p className="mt-1 text-zinc-600">
+                Before drafting, <code>recall()</code> pulls relevant experiences, world facts, and observations across semantic, keyword, entity, and temporal signals, while <code>reflect()</code> synthesizes them into Playbook Mental Models.
+              </p>
+            </div>
+            <div className="rounded-md border border-zinc-100 bg-zinc-50 p-3">
+              <div className="font-semibold text-zinc-900">Closed-Loop Adaptation</div>
+              <p className="mt-1 text-zinc-600">
+                Every time a team logs a win or loss in <code>/debriefs</code>, <code>retain()</code> stores the new experience and refreshes the industry&apos;s Mental Model—so the very next draft avoids repeating the mistake.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Route-by-Route Feature Breakdown */}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-zinc-900">
-          2. Complete Website & Workflow Breakdown
+          3. Complete Website & Workflow Breakdown
         </h2>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-lg border border-zinc-200 bg-white p-4 text-xs">

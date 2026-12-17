@@ -52,6 +52,14 @@ export default function RootLayout({
         },
         {
           "@type": "Question",
+          name: "How does BidWise use Hindsight?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "BidWise uses Hindsight's Dual-Bank architecture: Knowledge Banks (kb-*) store unmodified winning proposals for exact citations, while Memory Banks (mb-*) retain deal outcomes, competitor loss debriefs, and Deal Owner patterns using recall(), reflect(), and Mental Models so every new win or loss improves the next proposal.",
+          },
+        },
+        {
+          "@type": "Question",
           name: "How do I test BidWise right now?",
           acceptedAnswer: {
             "@type": "Answer",
