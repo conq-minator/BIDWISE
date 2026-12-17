@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, use } from "react";
+import React, { useEffect, useState, useCallback, use, useRef } from "react";
 import {
   Brain,
   Cpu,
@@ -12,9 +12,11 @@ import {
   Search,
   Sparkles,
   FileText,
+  Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
+import { getRfp, getDraft, saveDraft } from "@/lib/firestore-service";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,16 +37,17 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type {
   DeviationAlert,
-  ProposalSection,
+  DraftRecord,
   RecalledMemoryItem,
+  RfpRecord,
 } from "@/types/bidsight";
 
-interface DraftPayload {
-  id: string;
-  sections: ProposalSection[];
-  recalledMemories: RecalledMemoryItem[];
-  trace: string[];
-  alerts: DeviationAlert[];
+function formatRelative(iso: string | undefined): string {
+  if (!iso) return "";
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  return `${Math.round(mins / 60)}h ago`;
 }
 
 export default function ProposalStudioPage({
@@ -53,21 +56,12 @@ export default function ProposalStudioPage({
   params: Promise<{ id: string }>;
 }) {
   const { id: rfpId } = use(params);
-  const { activeWorkspaceId } = useWorkspace();
+  const { activeWorkspace } = useWorkspace();
 
   const [mode, setMode] = useState<"hindsight" | "stateless">("hindsight");
-  const [rfp, setRfp] = useState<{
-    id: string;
-    title: string;
-    clientName: string;
-    industry: string;
-    dealValue: number;
-    recommendation: string;
-    overallScore: number;
-  } | null>(null);
-
-  const [hindsightDraft, setHindsightDraft] = useState<DraftPayload | null>(null);
-  const [statelessDraft, setStatelessDraft] = useState<DraftPayload | null>(null);
+  const [rfp, setRfp] = useState<RfpRecord | null>(null);
+  const [hindsightDraft, setHindsightDraft] = useState<DraftRecord | null>(null);
+  const [statelessDraft, setStatelessDraft] = useState<DraftRecord | null>(null);
   const [generating, setGenerating] = useState(false);
   const [auditingSection, setAuditingSection] = useState<string | null>(null);
 
@@ -75,80 +69,102 @@ export default function ProposalStudioPage({
   const [inspectedMemories, setInspectedMemories] = useState<RecalledMemoryItem[]>([]);
   const [inspecting, setInspecting] = useState(false);
 
-  const loadProposal = useCallback(async () => {
-    const res = await fetch(`/api/proposal/${rfpId}`);
-    const json = await res.json();
-    if (json.ok) {
-      setRfp(json.rfp);
-      setHindsightDraft(json.hindsightDraft);
-      setStatelessDraft(json.statelessDraft);
-      if (json.hindsightDraft?.recalledMemories) {
-        setInspectedMemories(json.hindsightDraft.recalledMemories);
-      }
-      return json;
-    }
-    return null;
-  }, [rfpId]);
+  // Strict Mode in-flight guard so double-effects never call Groq twice
+  const inflightGenRef = useRef<Set<string>>(new Set());
 
   const generateDraft = useCallback(
-    async (targetMode: "hindsight" | "stateless", forceRegenerate = false) => {
+    async (
+      rfpRecord: RfpRecord,
+      targetMode: "hindsight" | "stateless",
+      forceRegenerate = false
+    ) => {
+      if (!activeWorkspace) return;
+      const key = `${rfpRecord.id}:${targetMode}`;
+      if (!forceRegenerate && inflightGenRef.current.has(key)) return;
+      inflightGenRef.current.add(key);
       setGenerating(true);
+
       try {
         const res = await fetch("/api/proposal/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            rfpId,
             mode: targetMode,
-            forceRegenerate,
+            rfp: rfpRecord,
+            workspace: {
+              id: activeWorkspace.id,
+              name: activeWorkspace.name,
+              proposalVoice: activeWorkspace.proposalVoice,
+              memoryBankId: activeWorkspace.memoryBankId,
+              knowledgeBankId: activeWorkspace.knowledgeBankId,
+            },
           }),
         });
         const json = await res.json();
-        if (json.ok) {
-          const payload: DraftPayload = {
-            id: json.draftId,
-            sections: json.sections,
-            recalledMemories: json.recalledMemories || [],
-            trace: json.trace || [],
-            alerts: json.alerts || [],
-          };
+        if (json.ok && json.draft) {
+          const draft = json.draft as DraftRecord;
+          await saveDraft(draft);
           if (targetMode === "hindsight") {
-            setHindsightDraft(payload);
-            setInspectedMemories(payload.recalledMemories);
+            setHindsightDraft(draft);
+            setInspectedMemories(draft.recalledMemories || []);
           } else {
-            setStatelessDraft(payload);
+            setStatelessDraft(draft);
           }
-          if (!json.cached) {
-            toast.success(
-              targetMode === "hindsight"
-                ? "Generated grounded proposal with Hindsight Memory"
-                : "Generated generic stateless LLM baseline"
-            );
-          }
+          toast.success(
+            targetMode === "hindsight"
+              ? "Generated & cached grounded proposal in Firestore"
+              : "Generated & cached stateless baseline in Firestore"
+          );
         } else {
           toast.error(json.error || "Generation failed");
         }
       } finally {
+        inflightGenRef.current.delete(key);
         setGenerating(false);
       }
     },
-    [rfpId]
+    [activeWorkspace]
   );
 
+  // Strict Cache-First load from Firestore
   useEffect(() => {
-    loadProposal().then((data) => {
-      if (data && !data.hindsightDraft) {
-        generateDraft("hindsight", false);
+    if (!activeWorkspace) return;
+    let cancelled = false;
+
+    async function loadCached() {
+      const [rfpDoc, hDoc, sDoc] = await Promise.all([
+        getRfp(rfpId),
+        getDraft(rfpId, "hindsight"),
+        getDraft(rfpId, "stateless"),
+      ]);
+      if (cancelled || !rfpDoc) return;
+
+      setRfp(rfpDoc);
+      setHindsightDraft(hDoc);
+      setStatelessDraft(sDoc);
+      if (hDoc?.recalledMemories) {
+        setInspectedMemories(hDoc.recalledMemories);
       }
-    });
-  }, [loadProposal, generateDraft]);
+
+      // Only generate if NO cached hindsight draft exists in Firestore
+      if (!hDoc) {
+        await generateDraft(rfpDoc, "hindsight", false);
+      }
+    }
+
+    loadCached();
+    return () => {
+      cancelled = true;
+    };
+  }, [rfpId, activeWorkspace, generateDraft]);
 
   const handleModeSwitch = async (nextMode: "hindsight" | "stateless") => {
     setMode(nextMode);
+    if (!rfp) return;
     if (nextMode === "stateless" && !statelessDraft) {
-      await generateDraft("stateless", false);
+      await generateDraft(rfp, "stateless", false);
     } else if (nextMode === "hindsight" && !hindsightDraft) {
-      await generateDraft("hindsight", false);
+      await generateDraft(rfp, "hindsight", false);
     }
   };
 
@@ -156,32 +172,47 @@ export default function ProposalStudioPage({
 
   const handleSectionEdit = (sectionId: string, newContent: string) => {
     if (!activeDraft) return;
-    const updated = activeDraft.sections.map((s) =>
-      s.section_id === sectionId ? { ...s, content_markdown: newContent } : s
-    );
+    const updated: DraftRecord = {
+      ...activeDraft,
+      sections: activeDraft.sections.map((s) =>
+        s.section_id === sectionId ? { ...s, content_markdown: newContent } : s
+      ),
+      updatedAt: new Date().toISOString(),
+    };
     if (mode === "hindsight") {
-      setHindsightDraft({ ...activeDraft, sections: updated });
+      setHindsightDraft(updated);
     } else {
-      setStatelessDraft({ ...activeDraft, sections: updated });
+      setStatelessDraft(updated);
     }
   };
 
   const handleRunDeviationAudit = async (sectionId: string, content: string) => {
+    if (!activeWorkspace || !rfp || !hindsightDraft) return;
     setAuditingSection(sectionId);
     try {
       const res = await fetch("/api/proposal/check-deviation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          rfpId,
+          memoryBankId: activeWorkspace.memoryBankId,
+          industry: rfp.industry,
           sectionId,
           editedContent: content,
         }),
       });
       const json = await res.json();
-      if (json.ok && hindsightDraft) {
-        setHindsightDraft({ ...hindsightDraft, alerts: json.alerts });
-        toast.success("Deviation audit updated");
+      if (json.ok) {
+        const otherAlerts = hindsightDraft.alerts.filter(
+          (a) => a.section_id !== sectionId
+        );
+        const updatedDraft: DraftRecord = {
+          ...hindsightDraft,
+          alerts: [...otherAlerts, ...(json.alerts || [])],
+          updatedAt: new Date().toISOString(),
+        };
+        setHindsightDraft(updatedDraft);
+        await saveDraft(updatedDraft);
+        toast.success("Deviation audit updated & saved");
       }
     } finally {
       setAuditingSection(null);
@@ -196,42 +227,62 @@ export default function ProposalStudioPage({
     if (!targetSection) return;
 
     const updatedContent = `${targetSection.content_markdown.trim()}\n\n${alert.suggested_fix}`;
-    const updatedSections = hindsightDraft.sections.map((s) =>
-      s.section_id === alert.section_id
-        ? { ...s, content_markdown: updatedContent }
-        : s
-    );
-
-    setHindsightDraft({
+    const updatedDraft: DraftRecord = {
       ...hindsightDraft,
-      sections: updatedSections,
+      sections: hindsightDraft.sections.map((s) =>
+        s.section_id === alert.section_id
+          ? { ...s, content_markdown: updatedContent }
+          : s
+      ),
       alerts: hindsightDraft.alerts.map((a) =>
         a.id === alert.id ? { ...a, resolved: true } : a
       ),
-    });
+      updatedAt: new Date().toISOString(),
+    };
 
-    await fetch("/api/proposal/check-deviation", {
+    setHindsightDraft(updatedDraft);
+    await saveDraft(updatedDraft);
+    toast.success(`Applied Hindsight fix: ${alert.issue_title}`);
+  };
+
+  const handleExport = async (cleanClientMode: boolean, format: "docx" | "md") => {
+    if (!rfp || !hindsightDraft || !activeWorkspace) return;
+    const res = await fetch(`/api/proposal/${rfp.id}/export`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        rfpId,
-        sectionId: alert.section_id,
-        editedContent: updatedContent,
-        resolveAlertId: alert.id,
+        title: rfp.title,
+        clientName: rfp.clientName,
+        industry: rfp.industry,
+        dealValue: rfp.dealValue,
+        companyName: activeWorkspace.name,
+        sections: hindsightDraft.sections,
+        alerts: hindsightDraft.alerts,
+        cleanClientMode,
+        format,
       }),
     });
-
-    toast.success(`Applied Hindsight fix: ${alert.issue_title}`);
+    if (!res.ok) {
+      toast.error("Export failed");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${rfp.clientName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-proposal.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleInspectMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!memoryQuery.trim()) return;
+    if (!memoryQuery.trim() || !activeWorkspace) return;
     setInspecting(true);
     try {
       const res = await fetch(
-        `/api/memory/inspect?workspaceId=${encodeURIComponent(
-          activeWorkspaceId
+        `/api/memory/inspect?memoryBankId=${encodeURIComponent(
+          activeWorkspace.memoryBankId
         )}&query=${encodeURIComponent(memoryQuery)}`
       );
       const json = await res.json();
@@ -248,13 +299,19 @@ export default function ProposalStudioPage({
       {/* Top Control Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-5 py-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-base font-semibold text-zinc-900">
               {rfp?.title || "Proposal Studio"}
             </h1>
             {rfp && (
               <Badge variant="outline" className="text-[11px]">
                 {rfp.clientName} · {rfp.industry}
+              </Badge>
+            )}
+            {activeDraft && (
+              <Badge variant="secondary" className="gap-1 text-[10px] font-normal">
+                <Clock className="h-3 w-3" />
+                Cached · Generated {formatRelative(activeDraft.updatedAt)}
               </Badge>
             )}
           </div>
@@ -306,13 +363,13 @@ export default function ProposalStudioPage({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => generateDraft(mode, true)}
-            disabled={generating}
+            onClick={() => rfp && generateDraft(rfp, mode, true)}
+            disabled={generating || !rfp}
           >
             <RefreshCw
               className={cn("mr-1.5 h-3.5 w-3.5", generating && "animate-spin")}
             />
-            {generating ? "Generating..." : "Regenerate"}
+            {generating ? "Generating..." : "Regenerate Draft"}
           </Button>
 
           <DropdownMenu>
@@ -324,25 +381,13 @@ export default function ProposalStudioPage({
               Export Proposal
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => {
-                  window.location.href = `/api/proposal/${rfpId}/export?clean=true&format=docx`;
-                }}
-              >
+              <DropdownMenuItem onClick={() => handleExport(true, "docx")}>
                 Word (.docx) — Clean Client Copy
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  window.location.href = `/api/proposal/${rfpId}/export?clean=false&format=docx`;
-                }}
-              >
+              <DropdownMenuItem onClick={() => handleExport(false, "docx")}>
                 Word (.docx) — Internal Review Copy
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  window.location.href = `/api/proposal/${rfpId}/export?format=md`;
-                }}
-              >
+              <DropdownMenuItem onClick={() => handleExport(true, "md")}>
                 Markdown (.md)
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -369,7 +414,7 @@ export default function ProposalStudioPage({
 
           {mode === "stateless" && statelessDraft && (
             <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-              <strong>Stateless Baseline Mode:</strong> This draft was generated with zero institutional memory—no past win/loss debriefs, no Knowledge Bank citations, and no Deviation Guardrails. Toggle back to <strong>Hindsight Memory</strong> to compare.
+              <strong>Stateless Baseline Mode:</strong> Generated with zero institutional memory—no past win/loss debriefs, no Knowledge Bank citations, and no Deviation Guardrails. Toggle back to <strong>Hindsight Memory</strong> to compare.
             </div>
           )}
 
@@ -414,7 +459,6 @@ export default function ProposalStudioPage({
                     className="font-mono text-xs leading-relaxed text-zinc-800"
                   />
 
-                  {/* Source Citation Pills */}
                   {mode === "hindsight" && section.citations.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-medium text-zinc-500">
@@ -434,7 +478,6 @@ export default function ProposalStudioPage({
                     </div>
                   )}
 
-                  {/* Deviation Alert Cards */}
                   {sectionAlerts.map((alert) => (
                     <div
                       key={alert.id}

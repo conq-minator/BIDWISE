@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   RadarChart,
   PolarGrid,
@@ -20,10 +20,12 @@ import {
   Swords,
   ArrowRight,
   Upload,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
 import { DEMO_RFPS } from "@/lib/seed-data";
+import { listDeals, saveRfp } from "@/lib/firestore-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -47,7 +49,8 @@ interface AnalyzeResult {
 
 export default function NewRfpPage() {
   const router = useRouter();
-  const { activeWorkspaceId } = useWorkspace();
+  const searchParams = useSearchParams();
+  const { activeWorkspaceId, activeWorkspace } = useWorkspace();
 
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
@@ -60,7 +63,7 @@ export default function NewRfpPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
 
-  const loadDemoRfp = (demoId: string) => {
+  const loadDemoRfp = useCallback((demoId: string, silent = false) => {
     const demo = DEMO_RFPS.find((d) => d.id === demoId);
     if (!demo) return;
     setTitle(demo.title);
@@ -71,8 +74,15 @@ export default function NewRfpPage() {
     setKnownCompetitor(demo.knownCompetitor);
     setRawText(demo.rawText);
     setResult(null);
-    toast.info(`Loaded ${demo.label}`);
-  };
+    if (!silent) toast.info(`Loaded ${demo.label}`);
+  }, []);
+
+  useEffect(() => {
+    const demoParam = searchParams.get("demo");
+    if (demoParam) {
+      loadDemoRfp(demoParam, true);
+    }
+  }, [searchParams, loadDemoRfp]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,19 +114,45 @@ export default function NewRfpPage() {
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !clientName || !rawText) {
-      toast.error("Provide RFP title, client name, and RFP text.");
+    if (!title || !clientName || !rawText || !activeWorkspace) {
+      toast.error("Provide RFP title, client name, RFP text, and an active workspace.");
       return;
     }
 
     setAnalyzing(true);
     setResult(null);
     try {
+      const wsDeals = await listDeals(activeWorkspace.id);
+      const ownerCounts = new Map<string, { won: number; lost: number; industries: Set<string> }>();
+      for (const d of wsDeals) {
+        const cur = ownerCounts.get(d.dealOwner) || {
+          won: 0,
+          lost: 0,
+          industries: new Set<string>(),
+        };
+        if (d.outcome === "WON") cur.won++;
+        else cur.lost++;
+        if (d.outcome === "WON") cur.industries.add(d.industry);
+        ownerCounts.set(d.dealOwner, cur);
+      }
+      const ownerSummary = Array.from(ownerCounts.entries())
+        .map(
+          ([name, s]) =>
+            `${name}: ${s.won}W-${s.lost}L (${Math.round(
+              (s.won / Math.max(1, s.won + s.lost)) * 100
+            )}% win rate, wins in: ${Array.from(s.industries).join(", ")})`
+        )
+        .join("\n");
+
       const res = await fetch("/api/rfp/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: activeWorkspaceId,
+          workspaceId: activeWorkspace.id,
+          workspaceName: activeWorkspace.name,
+          offerings: activeWorkspace.offerings,
+          typicalDealRange: activeWorkspace.typicalDealRange,
+          memoryBankId: activeWorkspace.memoryBankId,
           title,
           clientName,
           clientDomain: clientDomain || null,
@@ -124,12 +160,33 @@ export default function NewRfpPage() {
           dealValue: Number(dealValue) || 100000,
           knownCompetitor: knownCompetitor || null,
           rawText,
+          ownerSummary,
         }),
       });
       const json = await res.json();
       if (json.ok) {
+        const matchScore = json.matchScore as MatchScoreBreakdown;
+        await saveRfp({
+          id: json.rfpId,
+          workspaceId: activeWorkspaceId,
+          title,
+          clientName,
+          clientDomain: clientDomain || null,
+          industry,
+          dealValue: Number(dealValue) || 100000,
+          knownCompetitor: knownCompetitor || null,
+          dealOwner: matchScore.recommended_bid_lead?.dealOwner || "Unassigned",
+          leadEngineer:
+            matchScore.recommended_bid_lead?.leadEngineer || "Solutions Architect",
+          rawText,
+          parsedRequirements: json.parsedRequirements,
+          matchScore,
+          overallScore: Math.round(matchScore.overall_score),
+          recommendation: matchScore.recommendation,
+          createdAt: new Date().toISOString(),
+        });
         setResult(json);
-        toast.success("RFP qualification complete");
+        toast.success("RFP qualification complete & saved to Firestore");
       } else {
         toast.error(json.error || "Analysis failed");
       }
@@ -167,7 +224,9 @@ export default function NewRfpPage() {
               size="sm"
               onClick={() => loadDemoRfp(demo.id)}
             >
-              {demo.id === "demo-rfp-a" ? "Load Demo RFP A (Bid)" : "Load Demo RFP B (No-Bid)"}
+              {demo.id === "demo-rfp-a"
+                ? "Load Demo RFP A (Bid)"
+                : "Load Demo RFP B (No-Bid)"}
             </Button>
           ))}
         </div>
@@ -302,7 +361,7 @@ export default function NewRfpPage() {
                   Executing Qualification Pipeline...
                 </div>
                 <p className="text-xs text-zinc-500">
-                  1. Parsing RFP requirements (qwen/qwen3-32b) → 2. Recalling Hindsight experiences & competitor gaps → 3. Running live company research (browser_search) → 4. Scoring 4-axis Match Score (gpt-oss-120b)
+                  1. Parsing RFP requirements → 2. Recalling Hindsight experiences & rep win rates → 3. Running live company research (browser_search) → 4. Scoring 4-axis Match Score & Recommended Bid Lead
                 </p>
               </CardContent>
             </Card>
@@ -316,7 +375,7 @@ export default function NewRfpPage() {
                   Ready to Qualify an RFP
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                  Load Demo RFP A or Demo RFP B above, or paste your own RFP to see the 4-axis Match Score, Competitor Warnings, and Client Dossier.
+                  Load Demo RFP A or Demo RFP B above, or paste your own RFP to see the 4-axis Match Score, Recommended Bid Lead, Competitor Warnings, and Client Dossier.
                 </p>
               </CardContent>
             </Card>
@@ -324,7 +383,6 @@ export default function NewRfpPage() {
 
           {result && (
             <>
-              {/* Execution Trace */}
               <div className="flex flex-wrap gap-1.5">
                 {result.trace.map((step, i) => (
                   <Badge key={i} variant="secondary" className="text-[11px] font-normal">
@@ -354,7 +412,8 @@ export default function NewRfpPage() {
                     )}
                     <div>
                       <div className="text-sm font-bold tracking-tight text-zinc-900">
-                        RECOMMENDED: {result.matchScore.recommendation.replace("_", "-")}
+                        RECOMMENDED:{" "}
+                        {result.matchScore.recommendation.replace("_", "-")}
                       </div>
                       <div className="text-xs text-zinc-600">
                         Composite Match Score: {result.matchScore.overall_score}/100
@@ -370,6 +429,42 @@ export default function NewRfpPage() {
                   </Button>
                 </CardContent>
               </Card>
+
+              {/* Recommended Bid Lead Card */}
+              {result.matchScore.recommended_bid_lead && (
+                <Card className="border-zinc-200 bg-white">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                        <UserCheck className="h-4 w-4 text-emerald-600" />
+                        Recommended Bid Lead (Hindsight Ownership Match)
+                      </CardTitle>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {result.matchScore.recommended_bid_lead.winRateInVertical}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-1 text-xs">
+                    <div className="flex flex-wrap gap-4 font-medium text-zinc-900">
+                      <span>
+                        Deal Owner:{" "}
+                        <strong>
+                          {result.matchScore.recommended_bid_lead.dealOwner}
+                        </strong>
+                      </span>
+                      <span>
+                        Lead SA:{" "}
+                        <strong>
+                          {result.matchScore.recommended_bid_lead.leadEngineer}
+                        </strong>
+                      </span>
+                    </div>
+                    <p className="text-zinc-600">
+                      {result.matchScore.recommended_bid_lead.rationale}
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
 
               {/* 4-Axis Radar & Bars */}
               <Card>
@@ -425,7 +520,8 @@ export default function NewRfpPage() {
                         Client Dossier
                       </CardTitle>
                       <Badge variant="outline" className="text-[10px]">
-                        {result.matchScore.client_dossier.source === "HINDSIGHT_HISTORY" ? (
+                        {result.matchScore.client_dossier.source ===
+                        "HINDSIGHT_HISTORY" ? (
                           <span className="flex items-center gap-1">
                             <Brain className="h-3 w-3" /> From Hindsight Memory
                           </span>

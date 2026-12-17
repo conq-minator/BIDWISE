@@ -11,10 +11,14 @@ import {
   Building2,
   Webhook,
   ChevronDown,
-  Plus,
+  Upload,
   Activity,
   BrainCircuit,
+  KeyRound,
+  Copy,
 } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 import { useWorkspace } from "@/components/workspace-context";
 import {
   DropdownMenu,
@@ -35,14 +39,16 @@ interface HealthState {
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/rfp/new", label: "New RFP Intake", icon: FilePlus2 },
+  { href: "/proposal", label: "Proposal Studio", icon: SplitSquareHorizontal },
   { href: "/debriefs", label: "Deal Memory & Debriefs", icon: BookOpenCheck },
-  { href: "/onboarding", label: "Company Onboarding", icon: Building2 },
+  { href: "/onboarding", label: "Upload Company Data", icon: Building2 },
   { href: "/settings/integrations", label: "Integrations & Webhooks", icon: Webhook },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { firebaseReady } = useAuth();
   const { workspaces, activeWorkspace, setActiveWorkspaceId } = useWorkspace();
   const [health, setHealth] = useState<HealthState | null>(null);
 
@@ -67,8 +73,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
-  const isStudio = pathname.startsWith("/proposal/");
-
   return (
     <div className="flex min-h-screen bg-zinc-50 text-zinc-900">
       {/* Slim Left Navigation Rail */}
@@ -79,7 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-semibold tracking-tight text-zinc-900">
-              BidSight
+              BidWise
             </span>
             <span className="text-[11px] leading-none text-zinc-500">
               Hindsight Proposal Agent
@@ -87,38 +91,64 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Workspace Switcher */}
+        {/* Organization Switcher: Demo / Existing (Join) / New (Upload Company Data) */}
         <div className="border-b border-zinc-200 p-3">
-          <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-            Active Workspace
+          <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+            <span>Organization</span>
+            {activeWorkspace?.orgCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(activeWorkspace.orgCode);
+                  toast.success(`Copied ${activeWorkspace.orgCode}`);
+                }}
+                className="flex items-center gap-0.5 text-[10px] text-zinc-500 hover:text-zinc-900"
+                title="Copy Project ID"
+              >
+                <code>{activeWorkspace.orgCode}</code>
+                <Copy className="h-2.5 w-2.5" />
+              </button>
+            )}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full items-center justify-between rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-left text-xs font-medium text-zinc-800 hover:bg-zinc-100">
               <span className="truncate">
-                {activeWorkspace?.name || "Loading workspace..."}
+                {activeWorkspace?.name || "Loading Demo Workspace..."}
               </span>
               <ChevronDown className="ml-2 h-3.5 w-3.5 shrink-0 text-zinc-400" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuContent align="start" className="w-60">
               {workspaces.map((ws) => (
                 <DropdownMenuItem
                   key={ws.id}
                   onClick={() => setActiveWorkspaceId(ws.id)}
                   className="flex items-center justify-between text-xs"
                 >
-                  <span className="truncate">{ws.name}</span>
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">
+                      {ws.name} {ws.isDemo ? "(Demo)" : ""}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">{ws.orgCode}</div>
+                  </div>
                   {ws.id === activeWorkspace?.id && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                   )}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                onClick={() => router.push("/org-access")}
+                className="flex items-center gap-1.5 text-xs font-medium text-zinc-900"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                Join Existing Organization
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => router.push("/onboarding")}
                 className="flex items-center gap-1.5 text-xs font-medium text-zinc-900"
               >
-                <Plus className="h-3.5 w-3.5" />
-                Connect Your Company
+                <Upload className="h-3.5 w-3.5" />
+                New / Upload Company Data
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -148,23 +178,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
-
-          <div
-            className={cn(
-              "mt-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium",
-              isStudio
-                ? "bg-zinc-900 text-white"
-                : "text-zinc-400"
-            )}
-          >
-            <SplitSquareHorizontal className="h-4 w-4 shrink-0" />
-            <span>Proposal Studio</span>
-            {isStudio && (
-              <span className="ml-auto rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                Active
-              </span>
-            )}
-          </div>
         </nav>
 
         {/* System Status Pill */}
@@ -187,7 +200,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>Hindsight Cloud</span>
                 <span
                   className={
-                    health?.hindsightOk ? "text-emerald-700 font-medium" : "text-amber-700"
+                    health?.hindsightOk
+                      ? "font-medium text-emerald-700"
+                      : "text-amber-700"
                   }
                 >
                   {health?.hindsightOk
@@ -201,10 +216,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>Groq Inference</span>
                 <span
                   className={
-                    health?.groqOk ? "text-emerald-700 font-medium" : "text-amber-700"
+                    health?.groqOk
+                      ? "font-medium text-emerald-700"
+                      : "text-amber-700"
                   }
                 >
                   {health?.groqOk ? "Ready" : "Key Needed"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Firebase Auth/DB</span>
+                <span
+                  className={
+                    firebaseReady
+                      ? "font-medium text-emerald-700"
+                      : "text-amber-700"
+                  }
+                >
+                  {firebaseReady ? "Ready" : "Keys Needed"}
                 </span>
               </div>
             </div>

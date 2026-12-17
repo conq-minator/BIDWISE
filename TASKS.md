@@ -3,38 +3,29 @@
 ## Phase 1: Repo & Foundation Setup
 - [x] Create separated workspace folder structure (`research/`, `docs-and-pdfs/`, `raw-assets/`, `hyderabad-hackathon-project/`)
 - [x] Initialize Git inside `hyderabad-hackathon-project/` with `.gitignore` and `.env.example`
-- [x] Write `PRD.md`, `AGENTS.md`, `TASKS.md`, `MEMORY.md`, and `README.md`
-- [x] Scaffold Next.js App Router + React 19 + Tailwind v4 + shadcn/ui
-- [x] Install `@vectorize-io/hindsight-client`, `ai`, `@ai-sdk/groq`, `drizzle-orm`, `better-sqlite3`, `zod`, `unpdf`, `mammoth`, `papaparse`, `exceljs`, `docx`, `recharts`, `lucide-react`
-- [x] Verify Hindsight SDK v1.3.2 types & Knowledge Bank REST signatures in `node_modules`
-- [x] Implement `/api/health`
+- [x] Scaffold Next.js 16.5.3 + React 19.3 + Tailwind v4.3 + shadcn/ui CLI v4
+- [x] Verify Hindsight Cloud (`https://api.hindsight.ai` v1.3.0) & Groq (`HTTP 200`)
 
-## Phase 2: Multi-Tenant Data & Plug-and-Play Ingestion Engine
-- [x] Define Drizzle SQLite schema (`workspaces`, `deals`, `rfps`, `drafts`, `debriefs`, `deviation_alerts`, `ingested_docs`)
-- [x] Implement PII sanitizer & temporal freshness tiering (`ACTIVE`, `AGING`, `ARCHIVED`)
-- [x] Implement document parsers (`unpdf`, `mammoth`, `papaparse`, `exceljs`, `.zip` support)
-- [x] Build `/api/workspaces` (Demo + isolated company workspace provisioning)
-- [x] Build `/api/ingest/files/preview` and `/api/ingest/files/commit`
-- [x] Build `/api/ingest/crm/map` and `/api/ingest/crm/commit`
-- [x] Build `/api/ingest/notes` and `/api/integrations/webhook/crm`
-- [x] Author 18-deal realistic seed dataset (`src/lib/seed-data.ts`) and `/api/seed`
+## Phase 2: Firebase Auth, Firestore & Organization Access Gate
+- [x] Install `firebase@13.5.1` and create `src/lib/firebase.ts`
+- [x] Build `src/lib/firestore-service.ts` and retire `src/db/` (SQLite/Drizzle)
+- [x] Build `AuthProvider` (`src/components/auth-provider.tsx`) and `/login` (Google, Email/Password, Demo Guest)
+- [x] Build Organization Access Gate (`/org-access`) with `orgCode`, SHA-256 `passcodeHash`, `memberUids`, and Demo Credentials helper
+- [x] Write `firestore.rules` enforcing `request.auth != null` and `memberUids` isolation
 
-## Phase 3: Core Hindsight Intelligence & Proposal Pipeline
-- [x] Build `/api/dashboard/overview` (SQLite KPIs + Hindsight Mental Models / `reflect`)
-- [x] Build `/api/rfp/analyze` (Groq `qwen/qwen3-32b` parse + Hindsight `recall` + `browser_search` + `gpt-oss-120b` 4-axis Match Score)
-- [x] Build `/api/proposal/generate` (Dual `stateless` vs. `hindsight` modes + Knowledge Bank citations + Deviation Audit)
-- [x] Build `/api/proposal/check-deviation` (Live editor deviation check)
-- [x] Build `/api/deals/debrief` (3-step Closed-Loop Learning: retain experience -> consolidate observations -> refresh Mental Models)
-- [x] Build `/api/memory/inspect` and `/api/proposal/[id]/export` (`.docx` Clean Client Copy vs. Internal Review Copy)
+## Phase 3: Real Data & Deal Ownership
+- [x] Create `scripts/fetch-real-data.ts` and download Maven CRM (`sales_pipeline.csv`) + USAspending.gov awards (`BOOZ ALLEN HAMILTON` & `ACCENTURE FEDERAL SERVICES`) into `../raw-assets/`
+- [x] Seed `ORG-BAH-2026` (`bidsight-demo`) and `ORG-AFS-2026` (`afs-2026`) with `dealOwner` + `leadEngineer`
+- [x] Add "Active Deals & Win Rate by Owner" mini-table on `/`
+- [x] Add Hindsight-powered "Recommended Bid Lead" card on `/rfp/new`
+- [x] Add `Deal Owner` selector to `/debriefs` and CRM auto-mapper
 
-## Phase 4: Executive UI, Proposal Studio & Onboarding Wizard
-- [x] Build App Shell with slim left nav rail, Workspace Switcher, and System Status Pill (`/api/health`)
-- [x] Build Intelligence Overview (`/`) with 4 KPI cards, Recharts charts, and Hindsight Playbook Grid
-- [x] Build New RFP Intake & Qualification (`/rfp/new`) with Demo RFP A & B quick-loads, Match Score Radar, Client Dossier, and Competitor Warning
-- [x] Build Split-Screen Proposal Studio (`/proposal/[id]`) with `Stateless LLM` vs. `Hindsight Memory` toggle, Execution Trace Bar, Deviation Alert Cards, 1-click Fix, `.docx` export, and Right-Pane Memory Inspector
-- [x] Build Deal Outcomes & Live Learning (`/debriefs`) with 3-step pipeline indicator
-- [x] Build 3-Step Onboarding Wizard (`/onboarding`) & Live Integrations/Webhook Console (`/settings/integrations`)
+## Phase 4: Proposal Studio Hub & Strict Cache-First
+- [x] Permanently enable Proposal Studio nav link -> `/proposal` (`src/app/proposal/page.tsx`)
+- [x] Implement Cache-First `drafts/${rfpId}_${mode}` loading in `/proposal/[id]` with Strict Mode guard
+- [x] Implement Cache-First `workspaces.cachedPlaybooks` loading on `/` with manual "Refresh Playbook" & auto-invalidation on debrief/ingest
 
-## Phase 5: End-to-End Verification
-- [x] Verify TypeScript (`npx tsc --noEmit`) and production build (`npm run build`)
-- [ ] Configure `.env.local` with live `HINDSIGHT_API_KEY` & `GROQ_API_KEY` and run Journey A + Journey B end-to-end
+## Phase 5: Verification & Doc Sync
+- [x] Run `npx next typegen`, `npx tsc --noEmit`, and `npm run build` (0 errors)
+- [x] Sync `PRD.md`, `MEMORY.md`, `TASKS.md`, `AGENTS.md`, and `README.md`
+- [x] Add `NEXT_PUBLIC_FIREBASE_*` keys to `.env.local` and verify live Firebase Auth + Firestore flow in browser

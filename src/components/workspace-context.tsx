@@ -1,79 +1,114 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { DEMO_WORKSPACE_ID } from "@/lib/seed-data";
-
-export interface WorkspaceRecord {
-  id: string;
-  slug: string;
-  name: string;
-  offerings: string;
-  targetIndustries: string;
-  typicalDealRange: string;
-  proposalVoice: string;
-  memoryBankId: string;
-  knowledgeBankId: string;
-  webhookSecret: string;
-  isDemo: boolean;
-}
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
+import { useAuth } from "@/components/auth-provider";
+import {
+  listAuthorizedWorkspaces,
+  bootstrapDemoWorkspace,
+} from "@/lib/firestore-service";
+import type { WorkspaceRecord } from "@/types/bidsight";
 
 interface WorkspaceContextValue {
   workspaces: WorkspaceRecord[];
   activeWorkspaceId: string;
   activeWorkspace: WorkspaceRecord | null;
   setActiveWorkspaceId: (id: string) => void;
-  refreshWorkspaces: () => Promise<void>;
+  refreshWorkspaces: () => Promise<WorkspaceRecord[]>;
   loading: boolean;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue>({
   workspaces: [],
-  activeWorkspaceId: DEMO_WORKSPACE_ID,
+  activeWorkspaceId: "",
   activeWorkspace: null,
   setActiveWorkspaceId: () => {},
-  refreshWorkspaces: async () => {},
+  refreshWorkspaces: async () => [],
   loading: true,
 });
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const { user, loading: authLoading, firebaseReady } = useAuth();
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
-  const [activeWorkspaceId, setActiveId] = useState<string>(DEMO_WORKSPACE_ID);
+  const [activeWorkspaceId, setActiveId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const autoBootstrapRef = useRef(false);
 
   const refreshWorkspaces = useCallback(async () => {
+    if (!firebaseReady || !user) {
+      setWorkspaces([]);
+      setActiveId("");
+      setLoading(false);
+      return [];
+    }
+
+    setLoading(true);
     try {
-      const res = await fetch("/api/workspaces");
-      const data = await res.json();
-      if (Array.isArray(data.workspaces)) {
-        setWorkspaces(data.workspaces);
-        const saved =
-          typeof window !== "undefined"
-            ? window.localStorage.getItem("bidsight_workspace_id")
-            : null;
-        if (
-          saved &&
-          data.workspaces.some((w: WorkspaceRecord) => w.id === saved)
-        ) {
-          setActiveId(saved);
-        } else if (data.workspaces.length > 0) {
-          setActiveId(data.workspaces[0].id);
+      let list = await listAuthorizedWorkspaces(user.uid);
+
+      // Zero-friction Demo Default: auto-unlock Booz Allen Hamilton (ORG-BAH-2026)
+      // on first visit so `/` opens directly to the real-data Dashboard with no login wall.
+      if (list.length === 0 && !autoBootstrapRef.current) {
+        autoBootstrapRef.current = true;
+        try {
+          const demoWs = await bootstrapDemoWorkspace("bah", user);
+          fetch("/api/seed", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              workspaceId: demoWs.id,
+              memoryBankId: demoWs.memoryBankId,
+              knowledgeBankId: demoWs.knowledgeBankId,
+            }),
+          }).catch(() => null);
+          list = [demoWs];
+        } catch {
+          // Ignore if already bootstrapped by another session; user can join via /org-access
         }
       }
+
+      setWorkspaces(list);
+      const saved =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(`bidwise_workspace_${user.uid}`)
+          : null;
+      if (saved && list.some((w) => w.id === saved)) {
+        setActiveId(saved);
+      } else if (list.length > 0) {
+        setActiveId(list[0].id);
+      } else {
+        setActiveId("");
+      }
+      return list;
+    } catch {
+      setWorkspaces([]);
+      return [];
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [firebaseReady, user]);
 
   useEffect(() => {
-    refreshWorkspaces();
-  }, [refreshWorkspaces]);
-
-  const setActiveWorkspaceId = useCallback((id: string) => {
-    setActiveId(id);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("bidsight_workspace_id", id);
+    if (!authLoading) {
+      refreshWorkspaces();
     }
-  }, []);
+  }, [authLoading, refreshWorkspaces]);
+
+  const setActiveWorkspaceId = useCallback(
+    (id: string) => {
+      setActiveId(id);
+      if (typeof window !== "undefined" && user) {
+        window.localStorage.setItem(`bidwise_workspace_${user.uid}`, id);
+      }
+    },
+    [user]
+  );
 
   const activeWorkspace =
     workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null;
@@ -82,7 +117,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     <WorkspaceContext.Provider
       value={{
         workspaces,
-        activeWorkspaceId,
+        activeWorkspaceId: activeWorkspace?.id || activeWorkspaceId,
         activeWorkspace,
         setActiveWorkspaceId,
         refreshWorkspaces,

@@ -1,27 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import { db, ensureDbSchema } from "@/db";
-import { workspaces } from "@/db/schema";
-import { DEMO_WORKSPACE_ID } from "@/lib/seed-data";
 import { recallMemories, isHindsightConfigured } from "@/lib/hindsight";
 
 export async function GET(req: NextRequest) {
-  ensureDbSchema();
-  const workspaceId =
-    req.nextUrl.searchParams.get("workspaceId") || DEMO_WORKSPACE_ID;
+  const memoryBankId = req.nextUrl.searchParams.get("memoryBankId");
   const query = req.nextUrl.searchParams.get("query") || "proposal win loss";
   const typeParam = req.nextUrl.searchParams.get("type");
 
-  const ws = db
-    .select()
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .get();
-
-  if (!ws) {
+  if (!memoryBankId) {
     return NextResponse.json(
-      { ok: false, error: "Workspace not found" },
-      { status: 404 }
+      { ok: false, error: "memoryBankId is required", memories: [] },
+      { status: 400 }
     );
   }
 
@@ -38,14 +26,14 @@ export async function GET(req: NextRequest) {
       ? [typeParam as "world" | "experience" | "observation"]
       : undefined;
 
-  const memories = await recallMemories(ws.memoryBankId, query, {
+  const memories = await recallMemories(memoryBankId, query, {
     types,
     budget: "mid",
   });
 
   return NextResponse.json({
     ok: true,
-    memoryBankId: ws.memoryBankId,
+    memoryBankId,
     memories,
   });
 }

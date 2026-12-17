@@ -20,6 +20,7 @@
     "docx": "^9.17.0",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
+    "firebase": "^13.5.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",

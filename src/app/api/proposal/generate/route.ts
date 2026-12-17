@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { eq, and } from "drizzle-orm";
-import { db, ensureDbSchema } from "@/db";
-import { workspaces, rfps, drafts, deviationAlerts } from "@/db/schema";
 import {
   recallMemories,
   reflectOnBank,
@@ -13,9 +10,24 @@ import { generateStructured, isGroqConfigured } from "@/lib/groq";
 import type { RecalledMemoryItem } from "@/types/bidsight";
 
 const generateInputSchema = z.object({
-  rfpId: z.string(),
   mode: z.enum(["hindsight", "stateless"]).default("hindsight"),
-  forceRegenerate: z.boolean().optional(),
+  rfp: z.object({
+    id: z.string(),
+    title: z.string(),
+    clientName: z.string(),
+    industry: z.string(),
+    dealValue: z.number(),
+    knownCompetitor: z.string().nullable().optional(),
+    rawText: z.string(),
+    parsedRequirements: z.array(z.any()).optional(),
+  }),
+  workspace: z.object({
+    id: z.string(),
+    name: z.string(),
+    proposalVoice: z.string().default("Executive Consultative"),
+    memoryBankId: z.string(),
+    knowledgeBankId: z.string(),
+  }),
 });
 
 const proposalOutputSchema = z.object({
@@ -62,74 +74,9 @@ const deviationAuditSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  ensureDbSchema();
   try {
     const body = await req.json();
-    const input = generateInputSchema.parse(body);
-
-    const rfp = db
-      .select()
-      .from(rfps)
-      .where(eq(rfps.id, input.rfpId))
-      .get();
-
-    if (!rfp) {
-      return NextResponse.json(
-        { ok: false, error: "RFP not found" },
-        { status: 404 }
-      );
-    }
-
-    const ws = db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.id, rfp.workspaceId))
-      .get();
-
-    if (!ws) {
-      return NextResponse.json(
-        { ok: false, error: "Workspace not found" },
-        { status: 404 }
-      );
-    }
-
-    // Return cached draft unless forceRegenerate is requested
-    if (!input.forceRegenerate) {
-      const existingDraft = db
-        .select()
-        .from(drafts)
-        .where(and(eq(drafts.rfpId, rfp.id), eq(drafts.mode, input.mode)))
-        .get();
-
-      if (existingDraft) {
-        const alerts = db
-          .select()
-          .from(deviationAlerts)
-          .where(eq(deviationAlerts.draftId, existingDraft.id))
-          .all();
-
-        return NextResponse.json({
-          ok: true,
-          draftId: existingDraft.id,
-          mode: existingDraft.mode,
-          sections: JSON.parse(existingDraft.sectionsJson),
-          recalledMemories: JSON.parse(existingDraft.recalledMemoriesJson),
-          trace: JSON.parse(existingDraft.traceJson),
-          alerts: alerts.map((a) => ({
-            id: a.id,
-            section_id: a.sectionId,
-            severity: a.severity,
-            issue_title: a.issueTitle,
-            explanation: a.explanation,
-            historical_proof: a.historicalProof,
-            suggested_fix: a.suggestedFix,
-            memory_type: a.memoryType,
-            resolved: a.resolved,
-          })),
-          cached: true,
-        });
-      }
-    }
+    const { mode, rfp, workspace } = generateInputSchema.parse(body);
 
     if (!isGroqConfigured()) {
       return NextResponse.json(
@@ -139,9 +86,12 @@ export async function POST(req: NextRequest) {
     }
 
     const trace: string[] = [];
+    const now = new Date().toISOString();
 
-    if (input.mode === "stateless") {
-      trace.push("Memory Disabled — Running generic zero-shot baseline (qwen/qwen3-32b)");
+    if (mode === "stateless") {
+      trace.push(
+        "Memory Disabled — Running generic zero-shot baseline (qwen/qwen3-32b)"
+      );
 
       const statelessResult = await generateStructured({
         schema: proposalOutputSchema,
@@ -156,36 +106,20 @@ RFP Text:
 ${rfp.rawText.slice(0, 4500)}`,
       });
 
-      const now = new Date().toISOString();
-      const draftId = `draft-${crypto.randomUUID()}`;
-
-      // Remove prior stateless draft for this RFP if regenerating
-      db.delete(drafts)
-        .where(and(eq(drafts.rfpId, rfp.id), eq(drafts.mode, "stateless")))
-        .run();
-
-      db.insert(drafts)
-        .values({
-          id: draftId,
-          rfpId: rfp.id,
-          workspaceId: ws.id,
-          mode: "stateless",
-          sectionsJson: JSON.stringify(statelessResult.sections),
-          recalledMemoriesJson: JSON.stringify([]),
-          traceJson: JSON.stringify(trace),
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-
       return NextResponse.json({
         ok: true,
-        draftId,
-        mode: "stateless",
-        sections: statelessResult.sections,
-        recalledMemories: [],
-        trace,
-        alerts: [],
+        draft: {
+          id: `${rfp.id}_stateless`,
+          rfpId: rfp.id,
+          workspaceId: workspace.id,
+          mode: "stateless",
+          sections: statelessResult.sections,
+          recalledMemories: [],
+          trace,
+          alerts: [],
+          createdAt: now,
+          updatedAt: now,
+        },
       });
     }
 
@@ -202,17 +136,17 @@ ${rfp.rawText.slice(0, 4500)}`,
     if (isHindsightConfigured()) {
       const [mems, kb, reflectRes] = await Promise.all([
         recallMemories(
-          ws.memoryBankId,
+          workspace.memoryBankId,
           `${rfp.industry} ${rfp.clientName} ${rfp.knownCompetitor || ""} winning proposal pricing compliance SLA POC`,
           { budget: "high" }
         ).catch(() => []),
         searchKnowledgeBank(
-          ws.knowledgeBankId,
+          workspace.knowledgeBankId,
           `${rfp.industry} ${rfp.title} architecture SLA compliance pricing`,
           6
         ).catch(() => []),
         reflectOnBank(
-          ws.memoryBankId,
+          workspace.memoryBankId,
           `What exact strategies, pricing structures, SLA guarantees, compliance placements, and competitor counters must be included in a ${rfp.industry} proposal for ${rfp.clientName}${
             rfp.knownCompetitor ? ` competing against ${rfp.knownCompetitor}` : ""
           }?`,
@@ -224,14 +158,18 @@ ${rfp.rawText.slice(0, 4500)}`,
       kbPassages = kb;
       reflectPlaybook = reflectRes?.text || "";
 
-      trace.push(`Recalled ${recalledMemories.length} Hindsight experiences & observations`);
-      trace.push(`Verified ${kbPassages.length} passages from Knowledge Bank (${ws.knowledgeBankId})`);
+      trace.push(
+        `Recalled ${recalledMemories.length} Hindsight experiences & observations`
+      );
+      trace.push(
+        `Verified ${kbPassages.length} passages from Knowledge Bank (${workspace.knowledgeBankId})`
+      );
     }
 
     const proposalRes = await generateStructured({
       schema: proposalOutputSchema,
       model: "primary",
-      system: `You are BidSight, an enterprise Proposal Architect for ${ws.name} (Voice: ${ws.proposalVoice}).
+      system: `You are BidSight, an enterprise Proposal Architect for ${workspace.name} (Voice: ${workspace.proposalVoice}).
 Draft a 4-section tailored proposal (section_ids: "exec-summary", "technical-arch", "commercial-pricing", "delivery-timeline").
 STRICT RULES:
 1. Ground claims in the Knowledge Bank Passages and cite their exact source_doc in each section's citations array.
@@ -242,7 +180,7 @@ Client: ${rfp.clientName} (${rfp.industry}, $${rfp.dealValue.toLocaleString()})
 Known Competitor: ${rfp.knownCompetitor || "None"}
 
 PARSED REQUIREMENTS:
-${rfp.parsedRequirementsJson}
+${JSON.stringify(rfp.parsedRequirements || [])}
 
 KNOWLEDGE BANK PASSAGES (Authoritative Source Docs):
 ${kbPassages.map((p, i) => `${i + 1}. [${p.source_doc}] ${p.excerpt}`).join("\n\n") || "None"}
@@ -254,14 +192,12 @@ HINDSIGHT REFLECT PLAYBOOK:
 ${reflectPlaybook || "None"}`,
     });
 
-    // Run Strategic Deviation Audit
     const auditRes = await generateStructured({
       schema: deviationAuditSchema,
       model: "primary",
       system: `You are BidSight's Winning Blueprint Deviation Auditor.
 Compare the generated proposal sections AND the incoming RFP constraints against Hindsight's historical loss patterns.
-Flag 2 to 4 concrete strategic deviations or risks (e.g., if the RFP requested a single fixed-fee quote that historically caused FinTech losses, or if a section could be tightened against a competitor's 30-day sandbox pilot, or if compliance proof needs stronger upfront placement).
-Each alert MUST cite exact historical_proof from the recalled memories and provide a ready-to-insert suggested_fix paragraph.`,
+Flag 2 to 4 concrete strategic deviations or risks. Each alert MUST cite exact historical_proof from the recalled memories and provide a ready-to-insert suggested_fix paragraph.`,
       prompt: `RFP TEXT:\n${rfp.rawText.slice(0, 2500)}
 
 GENERATED SECTIONS:\n${JSON.stringify(
@@ -277,57 +213,30 @@ GENERATED SECTIONS:\n${JSON.stringify(
 HINDSIGHT MEMORIES:\n${recalledMemories.map((m) => `[${m.type}] ${m.text}`).join("\n")}`,
     });
 
-    trace.push(`Audited ${auditRes.alerts.length} strategic deviations against winning patterns`);
+    trace.push(
+      `Audited ${auditRes.alerts.length} strategic deviations against winning patterns`
+    );
 
-    const now = new Date().toISOString();
-    const draftId = `draft-${crypto.randomUUID()}`;
-
-    db.delete(drafts)
-      .where(and(eq(drafts.rfpId, rfp.id), eq(drafts.mode, "hindsight")))
-      .run();
-
-    db.insert(drafts)
-      .values({
-        id: draftId,
-        rfpId: rfp.id,
-        workspaceId: ws.id,
-        mode: "hindsight",
-        sectionsJson: JSON.stringify(proposalRes.sections),
-        recalledMemoriesJson: JSON.stringify(recalledMemories),
-        traceJson: JSON.stringify(trace),
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-
-    const storedAlerts = auditRes.alerts.map((a) => {
-      const id = `alert-${crypto.randomUUID()}`;
-      db.insert(deviationAlerts)
-        .values({
-          id,
-          rfpId: rfp.id,
-          draftId,
-          sectionId: a.section_id,
-          severity: a.severity,
-          issueTitle: a.issue_title,
-          explanation: a.explanation,
-          historicalProof: a.historical_proof,
-          suggestedFix: a.suggested_fix,
-          memoryType: a.memory_type,
-          resolved: false,
-        })
-        .run();
-      return { ...a, id, resolved: false };
-    });
+    const alerts = auditRes.alerts.map((a) => ({
+      ...a,
+      id: `alert-${crypto.randomUUID()}`,
+      resolved: false,
+    }));
 
     return NextResponse.json({
       ok: true,
-      draftId,
-      mode: "hindsight",
-      sections: proposalRes.sections,
-      recalledMemories,
-      trace,
-      alerts: storedAlerts,
+      draft: {
+        id: `${rfp.id}_hindsight`,
+        rfpId: rfp.id,
+        workspaceId: workspace.id,
+        mode: "hindsight",
+        sections: proposalRes.sections,
+        recalledMemories,
+        trace,
+        alerts,
+        createdAt: now,
+        updatedAt: now,
+      },
     });
   } catch (err) {
     return NextResponse.json(

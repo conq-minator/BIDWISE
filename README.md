@@ -1,71 +1,60 @@
 # BidSight
 
-Persistent-memory B2B Proposal & RFP Intelligence Agent built on Hindsight. BidSight qualifies incoming RFPs, drafts grounded proposals with competitor counter-positioning, flags strategic deviations against past winning patterns, and learns from every logged win or loss.
+Persistent-memory B2B Proposal & RFP Intelligence Agent built on Hindsight (`https://api.hindsight.ai`), Groq, and Firebase (Auth + Cloud Firestore). BidSight qualifies incoming RFPs, recommends the best Bid Lead from historical win/loss data, drafts grounded proposals with competitor counter-positioning, flags strategic deviations, and learns from every logged outcome.
 
 ## The Real Problem
 
-Most AI RFP tools are stateless text generators. They produce polished boilerplate faster, yet B2B win rates have fallen to 39% while teams spend 33 to 39 hours per bid. Generic LLMs do not remember why a FinTech deal was lost last quarter, which SLA credit a competitor used to win, or which rigid pricing structure consistently gets rejected. Without institutional memory, teams repeat the same mistakes and waste weeks on bids they should have declined upfront.
+Most AI RFP tools are stateless text generators. They produce boilerplate faster, yet B2B win rates sit near 39% while teams spend 33 to 39 hours per bid. Generic LLMs do not remember why a FinTech deal was lost last quarter, which SLA credit a competitor used to win, which rigid pricing structure gets rejected, or which Deal Owner consistently closes a specific vertical.
 
 ## How BidSight Solves It
 
-BidSight separates authoritative reference material from learned deal intelligence using a Dual-Bank Hindsight architecture:
+- **Dual-Bank Hindsight Architecture:** Separates authoritative reference documents in the Knowledge Bank (`kb-*`) from learned deal outcomes, observations, and Mental Models in the Memory Bank (`mb-*`).
+- **Two-Step Organization Access Control:** Users sign in via Firebase Auth (`/login`: Google, Email/Password, or Demo Guest) and unlock their organization workspace via Project ID (`orgCode`) + Passcode (`/org-access`), enforced by `firestore.rules` (`memberUids`).
+- **4-Axis Go / No-Go Qualification & Bid Lead Recommendation:** Scores Technical Fit, Pricing Alignment, Past Win Similarity, and Risk Coverage—combining internal Hindsight recall with live public company research (`browser_search`) and recommending the strongest Deal Owner & Solutions Architect.
+- **Proposal Studio Hub & Cache-First Studio:** Browse all qualified RFPs in `/proposal`, compare `Stateless LLM` vs. `Hindsight Memory` side by side in `/proposal/[id]`, apply 1-click Deviation Fixes, and export `.docx` (Clean Client Copy or Internal Review Copy). Cached Firestore drafts and playbooks prevent redundant LLM calls on page reload.
+- **Closed-Loop Learning:** Every logged Win/Loss debrief in `/debriefs` retains a new Experience into Hindsight, refreshes Mental Models, and invalidates the playbook cache so the next proposal adapts immediately.
 
-- **Knowledge Bank (`kb-*`):** Stores unmodified past winning proposals, approved technical architectures, SLA terms, and case studies so drafts cite exact source passages.
-- **Memory Bank (`mb-*`):** Stores deal outcomes, loss debriefs, client preferences, and competitor tactics across Hindsight's four memory representations (`world_fact`, `experience`, `observation`, `mental_model`).
-- **4-Axis Go / No-Go Qualification:** Evaluates incoming RFPs on Technical Fit, Pricing Alignment, Past Win Similarity, and Risk Coverage—combining internal Hindsight recall with live public company research (`browser_search`) for new prospects.
-- **Strategic Deviation Guardrails:** Audits drafts against historical loss drivers (e.g., omitting a paid discovery phase in FinTech or burying HIPAA architecture in an appendix) and offers 1-click fixes.
-- **Closed-Loop Learning:** Every new Win/Loss debrief is retained in Hindsight, updating observations and Mental Models so the next proposal adapts immediately.
-- **Stateless vs. Hindsight Comparison Mode:** A live toggle in the Proposal Studio lets you switch between a generic zero-shot LLM draft and the memory-backed draft for the exact same RFP.
+## Real Data & Plug-and-Play Onboarding
 
-## Plugging In Your Own Company Data
-
-Teams can onboard an isolated company workspace in `/onboarding` without writing code:
-
-1. **Workspace Isolation:** Provision a dedicated company workspace (`mb-{slug}` and `kb-{slug}`), separate from the pre-seeded demo workspace.
-2. **Bulk Historical Proposals:** Drop `.pdf`, `.docx`, `.md`, `.txt`, or `.zip` folders. BidSight extracts text, flags scanned PDFs, runs optional PII redaction, auto-tags deal metadata, and ingests raw files into the Knowledge Bank and summaries into the Memory Bank.
-3. **CRM CSV / Excel Auto-Mapper:** Upload any Salesforce, HubSpot, or custom `.csv`/`.xlsx` export. An LLM inspects the headers and sample rows to auto-map columns to BidSight's schema before batch-retaining historical deals with original timestamps.
-4. **Unstructured Debrief Paste:** Paste raw Slack threads, Gong notes, or email post-mortems to extract and retain discrete deal outcomes.
-5. **Inbound CRM Webhook:** Connect HubSpot, Salesforce, Zapier, or n8n to `POST /api/integrations/webhook/crm` using your workspace secret key (`x-bidsight-secret`) for automatic post-deal learning.
+- **Real Public Datasets (`scripts/fetch-real-data.ts`):** Pre-loads real federal contract awards from USAspending.gov and real CRM pipeline records (`sales_pipeline.csv`) across two isolated demo organizations:
+  - **Booz Allen Hamilton** (`ORG-BAH-2026`, passcode: `bidsight-demo`)
+  - **Accenture Federal Services** (`ORG-AFS-2026`, passcode: `afs-2026`)
+- **Company Onboarding (`/onboarding`):** Provision a new isolated workspace (`orgCode` + passcode + `mb-*`/`kb-*`), drop `.pdf`/`.docx`/`.md`/`.zip` proposals with PII redaction, map arbitrary `.csv`/`.xlsx` CRM exports, paste raw Slack/email debriefs, or connect live webhooks in `/settings/integrations`.
 
 ## Architecture & Tech Stack
 
-- **Frontend:** Next.js App Router (TypeScript), React 19, Tailwind CSS v4, shadcn/ui, Recharts, Lucide icons.
-- **Agent Memory:** `@vectorize-io/hindsight-client` + Hindsight Knowledge Banks REST API (`https://api.hindsight.vectorize.io`).
-- **LLM Inference:** Vercel AI SDK (`ai` + `@ai-sdk/groq`) with `openai/gpt-oss-120b` (structured outputs + server-side `browser_search`) and `qwen/qwen3-32b` (fast parsing & stateless baseline).
-- **Database:** Local SQLite via Drizzle ORM (`better-sqlite3`) for instant KPI charts, workspace state, and operational records.
-- **Document Processing:** `unpdf` (PDF), `mammoth` (DOCX), `papaparse` & `exceljs` (CSV/XLSX), `jszip` (ZIP), `docx` (Word `.docx` export with Clean Client Mode).
+- **Frontend:** Next.js 16.5.3 (App Router, TypeScript, Turbopack), React 19.3.1, Tailwind CSS v4.3, shadcn/ui, Recharts, Lucide icons.
+- **Auth & Database:** Firebase Auth + Cloud Firestore (`firebase@13.5.1`) with strict `memberUids` rules in `firestore.rules`.
+- **Agent Memory:** `@vectorize-io/hindsight-client` (`https://api.hindsight.ai`) strictly inside `/api/*` routes.
+- **LLM Inference:** Vercel AI SDK (`ai` + `@ai-sdk/groq`) with `openai/gpt-oss-120b` (structured outputs + `browser_search`) and `qwen/qwen3-32b`.
+- **Document Processing:** `unpdf` (PDF), `mammoth` (DOCX), `papaparse` & `exceljs` (CSV/XLSX), `jszip` (ZIP), `docx` (Word `.docx` export).
 
 ## Running Locally
 
-1. **Clone and enter the project directory:**
+1. **Enter the repository directory and install dependencies:**
    ```bash
    cd hyderabad-hackathon-project
-   ```
-
-2. **Install dependencies:**
-   ```bash
    npm install
    ```
 
-3. **Configure environment variables:**
-   Copy `.env.example` to `.env.local` and fill in your Hindsight Cloud and Groq API keys:
-   ```bash
-   cp .env.example .env.local
-   ```
+2. **Configure `.env.local`:**
+   Copy `.env.example` to `.env.local` and set:
+   - `HINDSIGHT_API_URL=https://api.hindsight.ai` and `HINDSIGHT_API_KEY`
+   - `GROQ_API_KEY`
+   - Your 6 `NEXT_PUBLIC_FIREBASE_*` keys
 
-4. **Push database schema and start the dev server:**
+3. **Apply Firestore Security Rules:**
+   Deploy `firestore.rules` to your Firebase project and enable **Google**, **Email/Password**, and **Anonymous** providers in Firebase Authentication.
+
+4. **Start the dev server:**
    ```bash
-   npx drizzle-kit push
    npm run dev
    ```
 
-5. **Seed the demo workspace:**
-   Open `http://localhost:3000` and click **Seed Demo Workspace** (or run `POST /api/seed`) to populate 18 historical B2B deals and 2 incoming Demo RFPs.
+## Demo Walkthrough
 
-## Demo Walkthrough (2-Minute Guide)
-
-1. **Overview (`/`):** Review the pre-seeded Win Rate, Industry breakdown, Top Loss Drivers, and Hindsight Playbook cards.
-2. **Qualify an RFP (`/rfp/new`):** Load **Demo RFP A (Meridian Bank)** and run **Analyze Fit with Hindsight**. Inspect the 4-axis Match Score, live web dossier, and `Vanguard Systems` competitor warning.
-3. **Compare Stateless vs. Hindsight (`/proposal/[id]`):** Open the Proposal Studio and toggle between `Stateless LLM` and `Hindsight Memory` to see the difference in citations, competitor counter-positioning, and guardrails. Apply a 1-click Deviation Fix and export a clean `.docx`.
-4. **Test Live Learning (`/debriefs`):** Log a new Loss Debrief (e.g., losing a HealthTech deal over a 48-hour HIPAA BAA guarantee), watch the 3-step Hindsight pipeline complete, and regenerate a draft to verify the new memory is applied.
-5. **Onboard a New Company (`/onboarding`):** Switch workspaces in the left rail, create a new company workspace, upload sample proposals or a CRM CSV, and test the inbound webhook in `/settings/integrations`.
+1. **Sign In (`/login`):** Click **Demo Guest Access** (or Google / Email).
+2. **Unlock an Organization (`/org-access`):** Click **Demo Organization Credentials → Fill Demo Credentials** for **Booz Allen Hamilton (`ORG-BAH-2026` / `bidsight-demo`)** and unlock.
+3. **Overview (`/`):** Click **Seed Real Workspace Data** (if empty) to populate USAspending.gov + Maven CRM deals, review the Win/Loss charts, Owner Win-Rate mini-table, and cached Playbooks.
+4. **Qualify & Draft (`/rfp/new` → `/proposal/[id]`):** Load **Demo RFP A (Meridian Bank)**, inspect the Match Score, Recommended Bid Lead, and `Vanguard Systems` counter-strategy, then toggle `Stateless LLM` vs. `Hindsight Memory` in the Studio.
+5. **Test Multi-Org Isolation (`/org-access`):** Join **Accenture Federal Services (`ORG-AFS-2026` / `afs-2026`)** and switch between organizations in the left rail.

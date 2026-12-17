@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberUids;
+    }
+
+    // Minimal lookup directory containing only { orgCode, workspaceId, name, passcodeHash }
+    match /org_access_codes/{orgCode} {
+      allow read, create: if isSignedIn();
+      allow update, delete: if false;
+    }
+
+    // Organization Workspaces gated by memberUids
+    match /workspaces/{workspaceId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn() && request.auth.uid in request.resource.data.memberUids;
+      allow update: if isSignedIn() && (
+        request.auth.uid in resource.data.memberUids ||
+        (
+          request.auth.uid in request.resource.data.memberUids &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'memberEmails'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /deals/{dealId} {
+      allow read, delete: if isWorkspaceMember(resource.data.workspaceId);
+      allow create, update: if isWorkspaceMember(request.resource.data.workspaceId);
+    }
+
+    match /rfps/{rfpId} {
+      allow read, delete: if isWorkspaceMember(resource.data.workspaceId);
+      allow create, update: if isWorkspaceMember(request.resource.data.workspaceId);
+    }
+
+    match /drafts/{draftId} {
+      allow read, delete: if isWorkspaceMember(resource.data.workspaceId);
+      allow create, update: if isWorkspaceMember(request.resource.data.workspaceId);
+    }
+
+    match /debriefs/{debriefId} {
+      allow read, delete: if isWorkspaceMember(resource.data.workspaceId);
+      allow create, update: if isWorkspaceMember(request.resource.data.workspaceId);
+    }
+
+    match /ingested_docs/{docId} {
+      allow read, delete: if isWorkspaceMember(resource.data.workspaceId);
+      allow create, update: if isWorkspaceMember(request.resource.data.workspaceId);
+    }
+  }
+}

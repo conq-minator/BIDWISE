@@ -8,13 +8,23 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
+  ShieldAlert,
+  Copy,
   FileSpreadsheet,
   MessageSquareText,
   Webhook,
   ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/components/auth-provider";
 import { useWorkspace } from "@/components/workspace-context";
+import {
+  createOrganizationWorkspace,
+  saveIngestedDoc,
+  saveDeal,
+  saveDebrief,
+  invalidateWorkspacePlaybooks,
+} from "@/lib/firestore-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,6 +46,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { DealRecord, IngestedDocRecord } from "@/types/bidsight";
 
 interface FilePreviewItem {
   id: string;
@@ -53,6 +64,7 @@ interface FilePreviewItem {
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const {
     activeWorkspaceId,
     activeWorkspace,
@@ -62,13 +74,19 @@ export default function OnboardingPage() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Step 1: Company Identity
+  // Step 1: Company Identity + Passcode
   const [companyName, setCompanyName] = useState("");
   const [offerings, setOfferings] = useState("");
   const [targetIndustries, setTargetIndustries] = useState("FinTech, Enterprise SaaS");
   const [typicalDealRange, setTypicalDealRange] = useState("$50k - $250k");
   const [proposalVoice, setProposalVoice] = useState("Concise Technical");
+  const [passcode, setPasscode] = useState("bidwise-team");
   const [creatingWs, setCreatingWs] = useState(false);
+  const [newOrgCreds, setNewOrgCreds] = useState<{
+    orgCode: string;
+    passcode: string;
+    name: string;
+  } | null>(null);
 
   // Step 2: Bulk Files
   const [redactPii, setRedactPii] = useState(true);
@@ -93,9 +111,10 @@ export default function OnboardingPage() {
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     setCreatingWs(true);
     try {
-      const res = await fetch("/api/workspaces", {
+      const hsRes = await fetch("/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -106,15 +125,35 @@ export default function OnboardingPage() {
           proposalVoice,
         }),
       });
-      const json = await res.json();
-      if (json.ok) {
-        await refreshWorkspaces();
-        setActiveWorkspaceId(json.workspace.id);
-        toast.success(`Provisioned isolated workspace: ${json.workspace.name}`);
-        setStep(2);
-      } else {
-        toast.error(json.error || "Failed to create workspace");
+      const hsJson = await hsRes.json();
+      if (!hsJson.ok) {
+        toast.error(hsJson.error || "Failed to provision Hindsight banks");
+        return;
       }
+
+      const ws = await createOrganizationWorkspace(
+        {
+          name: companyName,
+          offerings,
+          targetIndustries,
+          typicalDealRange,
+          proposalVoice,
+          passcode,
+          memoryBankId: hsJson.memoryBankId,
+          knowledgeBankId: hsJson.knowledgeBankId,
+          webhookSecret: hsJson.webhookSecret,
+        },
+        user
+      );
+      await refreshWorkspaces();
+      setActiveWorkspaceId(ws.id);
+      setNewOrgCreds({
+        orgCode: ws.orgCode,
+        passcode,
+        name: ws.name,
+      });
+      toast.success(`Provisioned ${ws.name} (Project ID: ${ws.orgCode})`);
+      setStep(2);
     } finally {
       setCreatingWs(false);
     }
@@ -148,18 +187,25 @@ export default function OnboardingPage() {
   };
 
   const handleCommitFiles = async () => {
+    if (!activeWorkspace) return;
     setCommittingFiles(true);
     try {
       const res = await fetch("/api/ingest/files/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: activeWorkspaceId,
+          workspaceId: activeWorkspace.id,
+          memoryBankId: activeWorkspace.memoryBankId,
+          knowledgeBankId: activeWorkspace.knowledgeBankId,
           items: previews.map((p) => ({ ...p, piiRedacted: redactPii })),
         }),
       });
       const json = await res.json();
       if (json.ok) {
+        for (const docRec of (json.docs || []) as IngestedDocRecord[]) {
+          await saveIngestedDoc(docRec);
+        }
+        await invalidateWorkspacePlaybooks(activeWorkspace.id);
         setIngestStats(json);
         toast.success(`Ingested ${json.ready_count} document(s) into Hindsight`);
       } else {
@@ -196,20 +242,27 @@ export default function OnboardingPage() {
   };
 
   const handleCommitCrm = async () => {
+    if (!activeWorkspace) return;
     setCommittingCrm(true);
     try {
       const res = await fetch("/api/ingest/crm/commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: activeWorkspaceId,
+          workspaceId: activeWorkspace.id,
+          memoryBankId: activeWorkspace.memoryBankId,
           mapping: crmMapping,
           rows: crmRows,
         }),
       });
       const json = await res.json();
       if (json.ok) {
-        toast.success(`Imported ${json.importedCount} CRM deals into Hindsight`);
+        for (const deal of (json.deals || []) as DealRecord[]) {
+          await saveDeal(deal);
+        }
+        await invalidateWorkspacePlaybooks(activeWorkspace.id);
+        await refreshWorkspaces();
+        toast.success(`Imported ${json.importedCount} CRM deals into Firestore & Hindsight`);
       } else {
         toast.error(json.error || "CRM import failed");
       }
@@ -219,20 +272,58 @@ export default function OnboardingPage() {
   };
 
   const handleImportNotes = async () => {
-    if (!rawNotes.trim()) return;
+    if (!rawNotes.trim() || !activeWorkspace) return;
     setImportingNotes(true);
     try {
       const res = await fetch("/api/ingest/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: activeWorkspaceId,
+          memoryBankId: activeWorkspace.memoryBankId,
           rawNotes,
           redactPii,
         }),
       });
       const json = await res.json();
       if (json.ok) {
+        const now = new Date().toISOString();
+        for (const item of json.items || []) {
+          await saveDeal({
+            id: `note-${crypto.randomUUID()}`,
+            workspaceId: activeWorkspace.id,
+            dealTitle: item.dealTitle,
+            clientName: item.clientName,
+            clientDomain: null,
+            industry: item.industry,
+            dealValue: item.dealValue,
+            outcome: item.outcome,
+            winningCompetitor: item.competitor,
+            primaryReasons: item.primaryReasons,
+            pricingModel: "Debrief Note",
+            summary: item.summary,
+            dealOwner: item.dealOwner || "Sales Lead",
+            leadEngineer: item.leadEngineer || "Solutions Architect",
+            source: "Notes Paste",
+            closedAt: now,
+            isSeed: false,
+          });
+          await saveDebrief({
+            id: `debrief-${crypto.randomUUID()}`,
+            workspaceId: activeWorkspace.id,
+            dealTitle: item.dealTitle,
+            clientName: item.clientName,
+            industry: item.industry,
+            dealValue: item.dealValue,
+            outcome: item.outcome,
+            competitor: item.competitor,
+            dealOwner: item.dealOwner || "Sales Lead",
+            leadEngineer: item.leadEngineer || "Solutions Architect",
+            notes: item.summary,
+            createdAt: now,
+          });
+        }
+        await invalidateWorkspacePlaybooks(activeWorkspace.id);
+        await refreshWorkspaces();
         toast.success(`Extracted & retained ${json.count} deal debrief(s)`);
         setRawNotes("");
       } else {
@@ -251,8 +342,8 @@ export default function OnboardingPage() {
             Plug-and-Play Company Onboarding
           </h1>
           <p className="text-sm text-zinc-500">
-            Active Workspace: <strong>{activeWorkspace?.name}</strong> (
-            <code>{activeWorkspace?.memoryBankId}</code>)
+            Active Workspace: <strong>{activeWorkspace?.name || "None"}</strong>{" "}
+            {activeWorkspace?.orgCode && <code>({activeWorkspace.orgCode})</code>}
           </p>
         </div>
         <div className="flex gap-1.5">
@@ -269,6 +360,34 @@ export default function OnboardingPage() {
         </div>
       </div>
 
+      {/* Credentials Reminder Banner after creating a new org */}
+      {newOrgCreds && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
+            <div className="flex items-start gap-2 text-amber-950">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div>
+                <strong>Save Your Credentials — Do Not Share Publicly:</strong>{" "}
+                Project ID <code>{newOrgCreds.orgCode}</code> · Passcode{" "}
+                <code>{newOrgCreds.passcode}</code>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                navigator.clipboard.writeText(
+                  `Project ID: ${newOrgCreds.orgCode} | Passcode: ${newOrgCreds.passcode}`
+                );
+                toast.success("Copied Project ID & Passcode");
+              }}
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy Credentials
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Step 1: Company Identity */}
       {step === 1 && (
         <Card>
@@ -278,7 +397,7 @@ export default function OnboardingPage() {
               Step 1: Company Identity & Isolated Hindsight Banks
             </CardTitle>
             <CardDescription className="text-xs">
-              Provisions a dedicated Memory Bank (<code>mb-*</code>) and Knowledge Bank (<code>kb-*</code>) for your organization.
+              Provisions a dedicated Memory Bank (<code>mb-*</code>), Knowledge Bank (<code>kb-*</code>), and Organization Passcode.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -294,11 +413,15 @@ export default function OnboardingPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Typical Deal Range</label>
+                  <label className="mb-1 block text-xs font-medium">
+                    Organization Access Passcode
+                  </label>
                   <Input
+                    type="password"
                     required
-                    value={typicalDealRange}
-                    onChange={(e) => setTypicalDealRange(e.target.value)}
+                    minLength={4}
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value)}
                   />
                 </div>
               </div>
@@ -313,13 +436,21 @@ export default function OnboardingPage() {
                   className="text-xs"
                 />
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium">Target Industries</label>
                   <Input
                     required
                     value={targetIndustries}
                     onChange={(e) => setTargetIndustries(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Typical Deal Range</label>
+                  <Input
+                    required
+                    value={typicalDealRange}
+                    onChange={(e) => setTypicalDealRange(e.target.value)}
                   />
                 </div>
                 <div>
@@ -332,14 +463,18 @@ export default function OnboardingPage() {
                 </div>
               </div>
               <div className="flex justify-between pt-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setStep(2)}
-                >
-                  Skip (Use Current Workspace)
-                </Button>
+                {activeWorkspaceId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setStep(2)}
+                  >
+                    Skip (Use {activeWorkspace?.name})
+                  </Button>
+                ) : (
+                  <div />
+                )}
                 <Button type="submit" disabled={creatingWs}>
                   {creatingWs ? "Provisioning Banks..." : "Create Isolated Workspace"}
                   <ArrowRight className="ml-1.5 h-4 w-4" />
@@ -522,7 +657,7 @@ export default function OnboardingPage() {
               Step 3: Plug-and-Play CRM & Debrief Importer
             </CardTitle>
             <CardDescription className="text-xs">
-              Import structured CRM exports, unstructured Slack/email notes, or connect live webhooks.
+              Import structured CRM exports (preserving Deal Owner), unstructured Slack/email notes, or connect live webhooks.
             </CardDescription>
           </CardHeader>
           <CardContent>

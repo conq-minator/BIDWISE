@@ -1,25 +1,22 @@
 import { NextResponse } from "next/server";
-import { ensureDbSchema, db } from "@/db";
-import { workspaces } from "@/db/schema";
 import { checkHindsightHealth } from "@/lib/hindsight";
 import { checkGroqHealth } from "@/lib/groq";
+import { isFirebaseConfigured } from "@/lib/firebase";
 
 export async function GET() {
-  ensureDbSchema();
   const [hindsight, groq] = await Promise.all([
     checkHindsightHealth(),
     checkGroqHealth(),
   ]);
-
-  const workspaceCount = db.select().from(workspaces).all().length;
+  const firebaseOk = isFirebaseConfigured();
 
   return NextResponse.json({
-    ok: hindsight.ok && groq.ok,
+    ok: hindsight.ok && groq.ok && firebaseOk,
     timestamp: new Date().toISOString(),
     services: {
       hindsight,
       groq,
-      sqlite: { ok: true, workspaceCount },
+      firebase: { ok: firebaseOk },
     },
   });
 }

@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { db, ensureDbSchema } from "@/db";
-import { workspaces, deals } from "@/db/schema";
 import {
   retainBatchMemories,
   reflectOnBank,
   isHindsightConfigured,
 } from "@/lib/hindsight";
+import type { DealRecord } from "@/types/bidsight";
 
 const commitCrmSchema = z.object({
   workspaceId: z.string(),
+  memoryBankId: z.string(),
   mapping: z.object({
     dealTitle: z.string().nullable(),
     clientName: z.string().nullable(),
@@ -19,31 +18,20 @@ const commitCrmSchema = z.object({
     outcome: z.string().nullable(),
     winningCompetitor: z.string().nullable(),
     primaryReasons: z.string().nullable(),
+    dealOwner: z.string().nullable().optional(),
+    leadEngineer: z.string().nullable().optional(),
     closedAt: z.string().nullable(),
   }),
   rows: z.array(z.record(z.string(), z.string())),
 });
 
 export async function POST(req: NextRequest) {
-  ensureDbSchema();
   try {
     const body = await req.json();
     const parsed = commitCrmSchema.parse(body);
 
-    const ws = db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.id, parsed.workspaceId))
-      .get();
-
-    if (!ws) {
-      return NextResponse.json(
-        { ok: false, error: "Workspace not found" },
-        { status: 404 }
-      );
-    }
-
     const m = parsed.mapping;
+    const deals: DealRecord[] = [];
     const retainItems: Array<{
       content: string;
       timestamp: string;
@@ -51,8 +39,6 @@ export async function POST(req: NextRequest) {
       tags: string[];
       metadata: Record<string, string>;
     }> = [];
-
-    let importedCount = 0;
 
     for (const row of parsed.rows) {
       const dealTitle =
@@ -65,9 +51,13 @@ export async function POST(req: NextRequest) {
       const numericVal =
         Number(String(rawVal || "0").replace(/[^0-9.-]/g, "")) || 0;
       const rawOutcome = (m.outcome && row[m.outcome]) || "LOST";
-      const outcome = /won/i.test(rawOutcome) ? "WON" : "LOST";
+      const outcome: "WON" | "LOST" = /won/i.test(rawOutcome) ? "WON" : "LOST";
       const competitor =
         (m.winningCompetitor && row[m.winningCompetitor]?.trim()) || null;
+      const dealOwner =
+        (m.dealOwner && row[m.dealOwner]?.trim()) || "Unassigned Rep";
+      const leadEngineer =
+        (m.leadEngineer && row[m.leadEngineer]?.trim()) || "Solutions Engineering";
       const reasonsRaw =
         (m.primaryReasons && row[m.primaryReasons]) || "CRM Export";
       const reasons = reasonsRaw
@@ -75,59 +65,67 @@ export async function POST(req: NextRequest) {
         .map((s) => s.trim())
         .filter(Boolean);
       const rawDate = m.closedAt ? row[m.closedAt] : "";
-      const parsedDate = rawDate && !Number.isNaN(Date.parse(rawDate))
-        ? new Date(rawDate).toISOString()
-        : new Date().toISOString();
+      const parsedDate =
+        rawDate && !Number.isNaN(Date.parse(rawDate))
+          ? new Date(rawDate).toISOString()
+          : new Date().toISOString();
 
-      const summary = `${dealTitle} for ${clientName} (${industry}, $${numericVal.toLocaleString()}) closed as ${outcome}.${
+      const summary = `${dealTitle} for ${clientName} (${industry}, $${numericVal.toLocaleString()}) owned by ${dealOwner} (${leadEngineer}) closed as ${outcome}.${
         competitor ? ` Competitor: ${competitor}.` : ""
       } Reasons: ${reasons.join(", ")}.`;
 
-      db.insert(deals)
-        .values({
-          id: `crm-${crypto.randomUUID()}`,
-          workspaceId: ws.id,
-          dealTitle,
-          clientName,
-          clientDomain: null,
-          industry,
-          dealValue: numericVal,
-          outcome,
-          winningCompetitor: competitor,
-          primaryReasons: JSON.stringify(reasons),
-          pricingModel: "CRM Import",
-          summary,
-          closedAt: parsedDate,
-          isSeed: false,
-        })
-        .run();
+      deals.push({
+        id: `crm-${crypto.randomUUID()}`,
+        workspaceId: parsed.workspaceId,
+        dealTitle,
+        clientName,
+        clientDomain: null,
+        industry,
+        dealValue: numericVal,
+        outcome,
+        winningCompetitor: competitor,
+        primaryReasons: reasons,
+        pricingModel: "CRM Import",
+        summary,
+        dealOwner,
+        leadEngineer,
+        source: "CRM CSV Import",
+        closedAt: parsedDate,
+        isSeed: false,
+      });
 
       retainItems.push({
         content: summary,
         timestamp: parsedDate,
         context: `CRM Deal Outcome (${industry} - ${outcome})`,
-        tags: [industry, outcome, ...(competitor ? [competitor] : [])],
+        tags: [
+          industry,
+          outcome,
+          dealOwner,
+          ...(competitor ? [competitor] : []),
+        ],
         metadata: {
           client: clientName,
           industry,
           outcome,
+          deal_owner: dealOwner,
+          lead_engineer: leadEngineer,
           deal_value: String(numericVal),
           competitor: competitor || "none",
         },
       });
-      importedCount++;
     }
 
     let playbookPreview: string | null = null;
     if (isHindsightConfigured() && retainItems.length > 0) {
-      await retainBatchMemories(ws.memoryBankId, retainItems, {
+      await retainBatchMemories(parsed.memoryBankId, retainItems, {
         documentId: `crm-import-${Date.now()}`,
         async: true,
       }).catch(() => null);
 
       const reflection = await reflectOnBank(
-        ws.memoryBankId,
-        "Synthesize key win/loss patterns from these imported CRM deals.",
+        parsed.memoryBankId,
+        "Synthesize key win/loss patterns and Deal Owner strengths from these imported CRM deals.",
         { budget: "low" }
       ).catch(() => null);
       playbookPreview = reflection?.text || null;
@@ -135,7 +133,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      importedCount,
+      importedCount: deals.length,
+      deals,
       playbookPreview,
     });
   } catch (err) {

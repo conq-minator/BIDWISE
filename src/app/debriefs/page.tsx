@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
+import {
+  listDeals,
+  saveDeal,
+  saveDebrief,
+  invalidateWorkspacePlaybooks,
+} from "@/lib/firestore-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,34 +43,32 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { DealRecord } from "@/types/bidsight";
 
-interface DealRow {
-  id: string;
-  dealTitle: string;
-  clientName: string;
-  industry: string;
-  dealValue: number;
-  outcome: "WON" | "LOST";
-  winningCompetitor: string | null;
-  primaryReasons: string[];
-  summary: string;
-  closedAt: string;
-}
+const DEFAULT_OWNERS = [
+  "Darcel Schlecht",
+  "Moses Frase",
+  "Vicki Laflamme",
+  "Zane Levy",
+  "Anna Snelling",
+];
 
 export default function DebriefsPage() {
-  const { activeWorkspaceId } = useWorkspace();
-  const [deals, setDeals] = useState<DealRow[]>([]);
+  const { activeWorkspaceId, activeWorkspace, refreshWorkspaces } =
+    useWorkspace();
+  const [deals, setDeals] = useState<DealRecord[]>([]);
   const [filter, setFilter] = useState<"ALL" | "WON" | "LOST">("ALL");
   const [competitorFilter, setCompetitorFilter] = useState("");
   const [open, setOpen] = useState(false);
 
-  // New debrief form
   const [dealTitle, setDealTitle] = useState("");
   const [clientName, setClientName] = useState("");
   const [industry, setIndustry] = useState("HealthTech");
   const [dealValue, setDealValue] = useState("175000");
   const [outcome, setOutcome] = useState<"WON" | "LOST">("LOST");
   const [competitor, setCompetitor] = useState("MedCore AI");
+  const [dealOwner, setDealOwner] = useState("Darcel Schlecht");
+  const [leadEngineer, setLeadEngineer] = useState("Priya Nair (Principal SA)");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [pipelineResult, setPipelineResult] = useState<{
@@ -73,21 +77,25 @@ export default function DebriefsPage() {
   } | null>(null);
 
   const loadDeals = useCallback(async () => {
-    const res = await fetch(
-      `/api/deals/debrief?workspaceId=${encodeURIComponent(activeWorkspaceId)}`
-    );
-    const json = await res.json();
-    if (json.ok) {
-      setDeals(json.deals || []);
-    }
+    if (!activeWorkspaceId) return;
+    const list = await listDeals(activeWorkspaceId);
+    setDeals(list);
   }, [activeWorkspaceId]);
 
   useEffect(() => {
     loadDeals();
   }, [loadDeals]);
 
+  const knownOwners = Array.from(
+    new Set([
+      ...DEFAULT_OWNERS,
+      ...deals.map((d) => d.dealOwner).filter(Boolean),
+    ])
+  );
+
   const handleSubmitDebrief = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeWorkspace) return;
     setSubmitting(true);
     setPipelineResult(null);
     try {
@@ -95,18 +103,63 @@ export default function DebriefsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspaceId: activeWorkspaceId,
+          memoryBankId: activeWorkspace.memoryBankId,
           dealTitle,
           clientName,
           industry,
           dealValue: Number(dealValue) || 100000,
           outcome,
           competitor: competitor || null,
+          dealOwner,
+          leadEngineer,
           notes,
         }),
       });
       const json = await res.json();
       if (json.ok) {
+        const now = new Date().toISOString();
+        await saveDeal({
+          id: `deal-live-${crypto.randomUUID()}`,
+          workspaceId: activeWorkspace.id,
+          dealTitle,
+          clientName,
+          clientDomain: null,
+          industry,
+          dealValue: Number(dealValue) || 100000,
+          outcome,
+          winningCompetitor: competitor || null,
+          primaryReasons: [
+            outcome === "WON" ? "Logged Win Debrief" : "Logged Loss Debrief",
+          ],
+          pricingModel: "Live Debrief",
+          summary: notes,
+          dealOwner,
+          leadEngineer,
+          source: "Live Deal Debrief",
+          closedAt: now,
+          isSeed: false,
+        });
+
+        await saveDebrief({
+          id: `debrief-live-${crypto.randomUUID()}`,
+          workspaceId: activeWorkspace.id,
+          dealTitle,
+          clientName,
+          industry,
+          dealValue: Number(dealValue) || 100000,
+          outcome,
+          competitor: competitor || null,
+          dealOwner,
+          leadEngineer,
+          notes,
+          hindsightMemoryId: json.retainOperationId || null,
+          createdAt: now,
+        });
+
+        // Invalidate cached playbooks so Overview refreshes Mental Models cleanly
+        await invalidateWorkspacePlaybooks(activeWorkspace.id);
+        await refreshWorkspaces();
+
         setPipelineResult({
           storedMemoryText: json.storedMemoryText,
           updatedReflection: json.updatedReflection,
@@ -142,7 +195,7 @@ export default function DebriefsPage() {
             Deal Outcomes & Live Learning
           </h1>
           <p className="text-sm text-zinc-500">
-            Every logged Win or Loss retains an experience into Hindsight and updates Playbook Mental Models.
+            Every logged Win or Loss retains an experience into Hindsight, tracks Deal Ownership, and updates Playbook Mental Models.
           </p>
         </div>
 
@@ -210,6 +263,34 @@ export default function DebriefsPage() {
                     <option value="LOST">LOST</option>
                     <option value="WON">WON</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Deal Owner (Sales Lead)
+                  </label>
+                  <select
+                    value={dealOwner}
+                    onChange={(e) => setDealOwner(e.target.value)}
+                    className="h-9 w-full rounded-md border border-zinc-200 bg-white px-2.5 text-xs"
+                  >
+                    {knownOwners.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Lead Solutions Architect
+                  </label>
+                  <Input
+                    value={leadEngineer}
+                    onChange={(e) => setLeadEngineer(e.target.value)}
+                  />
                 </div>
               </div>
 
@@ -309,7 +390,7 @@ export default function DebriefsPage() {
             Historical & Live Deal Outcomes
           </CardTitle>
           <CardDescription className="text-xs">
-            Chronological deal ledger synced with Hindsight Memory Bank
+            Chronological deal ledger synced with Firestore & Hindsight Memory Bank
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -317,6 +398,7 @@ export default function DebriefsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs">Deal / Client</TableHead>
+                <TableHead className="text-xs">Owner</TableHead>
                 <TableHead className="text-xs">Industry</TableHead>
                 <TableHead className="text-xs">Value</TableHead>
                 <TableHead className="text-xs">Outcome</TableHead>
@@ -330,6 +412,10 @@ export default function DebriefsPage() {
                   <TableCell className="text-xs">
                     <div className="font-medium text-zinc-900">{d.dealTitle}</div>
                     <div className="text-zinc-500">{d.clientName}</div>
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    <div className="font-medium text-zinc-800">{d.dealOwner}</div>
+                    <div className="text-[10px] text-zinc-400">{d.leadEngineer}</div>
                   </TableCell>
                   <TableCell className="text-xs">
                     <Badge variant="outline" className="text-[10px]">

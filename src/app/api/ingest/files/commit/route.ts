@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { db, ensureDbSchema } from "@/db";
-import { workspaces, ingestedDocs } from "@/db/schema";
 import {
   ingestDocumentToKnowledgeBank,
   retainBatchMemories,
   isHindsightConfigured,
 } from "@/lib/hindsight";
 import { computeFreshnessTier } from "@/lib/pii";
+import type { IngestedDocRecord } from "@/types/bidsight";
 
 const commitSchema = z.object({
   workspaceId: z.string(),
+  memoryBankId: z.string(),
+  knowledgeBankId: z.string(),
   items: z.array(
     z.object({
       filename: z.string(),
@@ -28,27 +28,14 @@ const commitSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  ensureDbSchema();
   try {
     const body = await req.json();
     const parsed = commitSchema.parse(body);
 
-    const ws = db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.id, parsed.workspaceId))
-      .get();
-
-    if (!ws) {
-      return NextResponse.json(
-        { ok: false, error: "Workspace not found" },
-        { status: 404 }
-      );
-    }
-
     let readyCount = 0;
     let pendingCount = 0;
     let failedCount = 0;
+    const docs: IngestedDocRecord[] = [];
 
     const validItems = parsed.items.filter(
       (i) => !i.isScannedPdf && i.text.trim().length > 0
@@ -61,7 +48,7 @@ export async function POST(req: NextRequest) {
       if (isHindsightConfigured()) {
         try {
           const kbRes = await ingestDocumentToKnowledgeBank(
-            ws.knowledgeBankId,
+            parsed.knowledgeBankId,
             {
               filename: item.filename,
               text: item.text,
@@ -87,26 +74,24 @@ export async function POST(req: NextRequest) {
         readyCount++;
       }
 
-      db.insert(ingestedDocs)
-        .values({
-          id: `doc-${crypto.randomUUID()}`,
-          workspaceId: ws.id,
-          filename: item.filename,
-          clientName: item.clientName,
-          industry: item.industry,
-          docType: item.docType,
-          effectiveDate: item.effectiveDate,
-          freshnessTier,
-          piiRedacted: item.piiRedacted,
-          status,
-          createdAt: new Date().toISOString(),
-        })
-        .run();
+      docs.push({
+        id: `doc-${crypto.randomUUID()}`,
+        workspaceId: parsed.workspaceId,
+        filename: item.filename,
+        clientName: item.clientName,
+        industry: item.industry,
+        docType: item.docType,
+        effectiveDate: item.effectiveDate,
+        freshnessTier,
+        piiRedacted: item.piiRedacted,
+        status,
+        createdAt: new Date().toISOString(),
+      });
     }
 
     if (isHindsightConfigured() && validItems.length > 0) {
       await retainBatchMemories(
-        ws.memoryBankId,
+        parsed.memoryBankId,
         validItems.map((item) => ({
           content: `[${item.docType}] ${item.filename} for ${item.clientName} (${item.industry}, dated ${item.effectiveDate}): ${item.summary}`,
           timestamp: new Date(item.effectiveDate).toISOString(),
@@ -129,6 +114,7 @@ export async function POST(req: NextRequest) {
       pending_count: pendingCount,
       failed_count: failedCount,
       skipped_scanned: parsed.items.length - validItems.length,
+      docs,
     });
   } catch (err) {
     return NextResponse.json(
