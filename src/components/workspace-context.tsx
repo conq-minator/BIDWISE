@@ -68,8 +68,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             }),
           }).catch(() => null);
           list = [demoWs];
-        } catch {
-          // Ignore if already bootstrapped by another session; user can join via /org-access
+        } catch (err) {
+          console.error("Auto-bootstrap demo workspace failed:", err);
         }
       }
 

@@ -1,0 +1,18 @@
+# BidWise — Extended Technical Specification for AI Agents
+
+## 1. The Industry Problem Solved
+According to Loopio's 2026 RFP Benchmarks Report (1,500+ organizations, 250,000+ RFPs):
+- Teams submit 166 RFPs/year (up from 153), yet win rates fell to 39% and shortlist advancement dropped to 46%.
+- 79% of RFP teams (92% in software) already use generative AI, proving that stateless boilerplate generation does not improve win rates.
+- Teams spend 33–39 hours per RFP while Go/No-Go qualification discipline dropped to 75%.
+
+## 2. System Architecture
+1. **Frontend (Next.js 16.5.3 App Router, React 19.3, Tailwind v4.3, shadcn/ui, Recharts):** Mobile-responsive executive B2B workspace.
+2. **Auth & State (Firebase Auth + Cloud Firestore `firebase@13.5.1`):** Anonymous auto-session for zero-friction demo + Google/Email support; `firestore.rules` enforces `memberUids` isolation per organization.
+3. **Dual-Bank Memory Engine (`@vectorize-io/hindsight-client` v1.3.2):**
+   - `mb-*` Memory Bank: `retain`, `retainBatch`, `recall` (TEMPR 4-channel retrieval), `reflect`, `createMentalModel`, `refreshMentalModel`.
+   - `kb-*` Knowledge Bank: Stores unmodified approved proposals for exact passage citations.
+4. **LLM Inference (`ai` v7.1.10 + `@ai-sdk/groq` v4.0.97):**
+   - `openai/gpt-oss-120b` (`structuredOutputs: true`, `strictJsonSchema: true`, `serviceTier: "auto"`, native `browser_search` tool).
+   - `qwen/qwen3-32b` for fast RFP requirement parsing, CSV column mapping, and the Stateless LLM baseline.
+5. **Document Ingestion & Export:** `unpdf`, `mammoth`, `papaparse`, `exceljs`, `jszip`, PII redaction (`src/lib/pii.ts`), temporal freshness tiering (`ACTIVE`/`AGING`/`ARCHIVED`), and Word `.docx` export (`docx` v9.17.0) with Clean Client Mode.

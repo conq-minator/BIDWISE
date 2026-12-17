@@ -3,7 +3,7 @@ import { groq } from "@ai-sdk/groq";
 import { z } from "zod";
 
 export const PRIMARY_MODEL_ID = "openai/gpt-oss-120b";
-export const FAST_MODEL_ID = "qwen/qwen3-32b";
+export const FAST_MODEL_ID = "openai/gpt-oss-20b";
 
 export function isGroqConfigured(): boolean {
   const key = process.env.GROQ_API_KEY || "";
@@ -31,7 +31,6 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
         groq: {
           structuredOutputs: true,
           strictJsonSchema: true,
-          serviceTier: "auto",
           ...(modelId === PRIMARY_MODEL_ID
             ? { reasoningEffort: "medium" }
             : {}),
@@ -88,7 +87,6 @@ Return a concise 4-bullet company briefing covering:
 Do NOT perform personal background checks on individuals. Only report company-level facts.`,
       providerOptions: {
         groq: {
-          serviceTier: "auto",
           reasoningEffort: "low",
         },
       },

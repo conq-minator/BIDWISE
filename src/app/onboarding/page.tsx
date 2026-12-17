@@ -335,7 +335,7 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-900">
@@ -524,7 +524,7 @@ export default function OnboardingPage() {
             </label>
 
             {previews.length > 0 && (
-              <div className="space-y-3">
+              <div className="space-y-3 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>

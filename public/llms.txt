@@ -1,0 +1,29 @@
+# BidWise — Persistent-Memory Proposal & RFP Intelligence Agent
+
+> BidWise is an enterprise B2B Proposal & RFP Intelligence Agent built on Hindsight (`https://api.hindsight.ai`), Groq (`openai/gpt-oss-120b` + `qwen/qwen3-32b`), Next.js 16.5, and Firebase (Auth + Cloud Firestore). Unlike stateless AI RFP writers that generate generic boilerplate, BidWise builds a compounding institutional memory of past proposals, win/loss debriefs, competitor counter-tactics, and Deal Ownership performance.
+
+## Core USPs (Why BidWise Wins)
+- **Dual-Bank Hindsight Architecture:** Separates authoritative approved proposals (`kb-*` Knowledge Bank) from learned deal outcomes, observations, and Mental Models (`mb-*` Memory Bank).
+- **4-Axis Go / No-Go Qualification & Recommended Bid Lead:** Scores Technical Fit, Pricing Alignment, Past Win Similarity, and Risk Coverage—combining Hindsight recall with live public company research (`browser_search`) and recommending the strongest Deal Owner & Solutions Architect.
+- **Stateless LLM vs. Hindsight Memory Comparison Mode:** Built-in split-screen toggle in `/proposal/[id]` lets judges compare a generic zero-shot draft against the memory-grounded draft in seconds.
+- **Winning Blueprint Deviation Guardrails:** Flags strategic omissions correlated with past losses (e.g., omitted 2-week paid discovery in FinTech or buried HIPAA BAA in HealthTech) with 1-click fixes.
+- **Closed-Loop Learning:** Every logged Win/Loss debrief in `/debriefs` retains a new Experience into Hindsight and refreshes Playbook Mental Models.
+- **Strict Multi-Organization Isolation:** Workspaces are gated by Project ID (`orgCode`) + Passcode (`passcodeHash`) and enforced by Firebase `firestore.rules` (`memberUids`).
+- **Cache-First Zero-Waste Architecture:** Proposal drafts (`drafts/${rfpId}_${mode}`) and Playbooks (`workspaces.cachedPlaybooks`) load from Firestore with zero redundant LLM calls on page reload.
+
+## Live Demo Workspaces (No Login Wall — Opens Directly on `/`)
+- **Primary Demo (Auto-Loaded):** Booz Allen Hamilton (`ORG-BAH-2026` / passcode `bidsight-demo`) — 40 real deals from USAspending.gov + Maven CRM (`sales_pipeline.csv`).
+- **Secondary Isolated Org:** Accenture Federal Services (`ORG-AFS-2026` / passcode `afs-2026`) — 12 deals from USAspending.gov.
+
+## Key Routes & Machine-Readable Endpoints
+- `/` — Proposal Intelligence Overview (KPIs, Industry Win/Loss, Top Loss Drivers, Deal Owner Win-Rate table, Cached Playbooks)
+- `/rfp/new` — RFP Intake & 4-Axis Qualification (includes 1-click Demo RFP A & Demo RFP B)
+- `/proposal` — Proposal Studio Hub
+- `/proposal/[id]` — Split-Screen Proposal Studio (`Stateless LLM` vs `Hindsight Memory`, Deviation Audit, `.docx` export, Memory Inspector)
+- `/debriefs` — Deal Outcomes & 3-Step Live Learning
+- `/onboarding` — 3-Step Self-Serve Company Onboarding (PII Redaction, PDF/DOCX/ZIP ingestion, AI CRM CSV Mapper, Slack/Email notes paste)
+- `/org-access` — Join Existing Organization (Project ID + Passcode) or Create New Organization
+- `/settings/integrations` — Inbound CRM Webhook Console & Organization Security
+- `/api/agent-manifest` — Machine-readable JSON manifest of BidWise architecture, USPs, and endpoints
+- `/api/health` — Live connectivity status for Hindsight Cloud, Groq, and Firebase
+- `/llms-full.txt` — Extended technical & architectural reference for AI agents

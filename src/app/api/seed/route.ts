@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
           competitor: d.winningCompetitor || "none",
         },
       })),
-      { documentId: `bidsight-seed-${tpl.slug}`, async: true }
+      { async: false }
     );
 
     const models = isAfs

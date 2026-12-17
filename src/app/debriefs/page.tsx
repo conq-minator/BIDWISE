@@ -188,7 +188,7 @@ export default function DebriefsPage() {
   });
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-900">
@@ -393,7 +393,7 @@ export default function DebriefsPage() {
             Chronological deal ledger synced with Firestore & Hindsight Memory Bank
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>

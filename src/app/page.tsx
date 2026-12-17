@@ -267,7 +267,7 @@ export default function DashboardPage() {
     .slice(0, 6);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
         <div>
@@ -477,7 +477,7 @@ export default function DashboardPage() {
               Deal Lead performance across verticals (used to recommend incoming Bid Leads)
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>

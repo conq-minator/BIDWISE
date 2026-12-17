@@ -136,6 +136,21 @@ export async function bootstrapDemoWorkspace(
   const email = user.email || `guest-${user.uid.slice(0, 6)}@bidsight.local`;
   const now = new Date().toISOString();
 
+  // Check public org_access_codes first (readable by any signed-in user).
+  // If the workspace already exists, join via arrayUnion(uid, email) instead of setDoc!
+  const accessSnap = await getDoc(doc(db, COL.orgAccessCodes, tpl.orgCode));
+  if (accessSnap.exists()) {
+    const wsRef = doc(db, COL.workspaces, tpl.id);
+    await updateDoc(wsRef, {
+      memberUids: arrayUnion(user.uid),
+      memberEmails: arrayUnion(email),
+    });
+    const wsSnap = await getDoc(wsRef);
+    if (wsSnap.exists()) {
+      return wsSnap.data() as WorkspaceRecord;
+    }
+  }
+
   const workspace: WorkspaceRecord = {
     id: tpl.id,
     slug: tpl.slug,
@@ -338,9 +353,20 @@ export async function saveRfp(rfp: RfpRecord): Promise<void> {
 // --- Drafts (Deterministic ID `${rfpId}_${mode}` for Cache-First Loading) ---
 export async function getDraft(
   rfpId: string,
-  mode: "hindsight" | "stateless"
+  mode: "hindsight" | "stateless",
+  workspaceId?: string
 ): Promise<DraftRecord | null> {
   const db = getFirestoreDb();
+  if (workspaceId) {
+    const q = query(
+      collection(db, COL.drafts),
+      where("workspaceId", "==", workspaceId),
+      where("rfpId", "==", rfpId),
+      where("mode", "==", mode)
+    );
+    const snap = await getDocs(q);
+    return snap.empty ? null : (snap.docs[0].data() as DraftRecord);
+  }
   const draftId = `${rfpId}_${mode}`;
   const snap = await getDoc(doc(db, COL.drafts, draftId));
   return snap.exists() ? (snap.data() as DraftRecord) : null;

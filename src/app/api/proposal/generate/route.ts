@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
 
     if (mode === "stateless") {
       trace.push(
-        "Memory Disabled — Running generic zero-shot baseline (qwen/qwen3-32b)"
+        "Memory Disabled — Running generic zero-shot baseline (openai/gpt-oss-20b)"
       );
 
       const statelessResult = await generateStructured({

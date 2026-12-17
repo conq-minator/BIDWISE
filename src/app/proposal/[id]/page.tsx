@@ -13,10 +13,13 @@ import {
   Sparkles,
   FileText,
   Clock,
+  Pencil,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
 import { getRfp, getDraft, saveDraft } from "@/lib/firestore-service";
+import { MarkdownView } from "@/components/markdown-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -64,6 +67,7 @@ export default function ProposalStudioPage({
   const [statelessDraft, setStatelessDraft] = useState<DraftRecord | null>(null);
   const [generating, setGenerating] = useState(false);
   const [auditingSection, setAuditingSection] = useState<string | null>(null);
+  const [editingSections, setEditingSections] = useState<Record<string, boolean>>({});
 
   const [memoryQuery, setMemoryQuery] = useState("");
   const [inspectedMemories, setInspectedMemories] = useState<RecalledMemoryItem[]>([]);
@@ -132,10 +136,11 @@ export default function ProposalStudioPage({
     let cancelled = false;
 
     async function loadCached() {
+      const wsId = activeWorkspace!.id;
       const [rfpDoc, hDoc, sDoc] = await Promise.all([
         getRfp(rfpId),
-        getDraft(rfpId, "hindsight"),
-        getDraft(rfpId, "stateless"),
+        getDraft(rfpId, "hindsight", wsId),
+        getDraft(rfpId, "stateless", wsId),
       ]);
       if (cancelled || !rfpDoc) return;
 
@@ -295,7 +300,7 @@ export default function ProposalStudioPage({
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-zinc-50">
+    <div className="flex min-h-screen flex-col bg-zinc-50 lg:h-screen lg:overflow-hidden">
       {/* Top Control Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-5 py-3">
         <div className="min-w-0">
@@ -396,9 +401,9 @@ export default function ProposalStudioPage({
       </header>
 
       {/* Split-Screen Workspace */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 flex-col lg:flex-row lg:overflow-hidden">
         {/* Left Pane (62%): Proposal Editor */}
-        <div className="w-[62%] space-y-5 overflow-y-auto border-r border-zinc-200 p-6">
+        <div className="w-full space-y-5 border-b border-zinc-200 p-4 sm:p-6 lg:w-[62%] lg:overflow-y-auto lg:border-b-0 lg:border-r">
           {generating && !activeDraft && (
             <Card>
               <CardContent className="flex items-center gap-3 py-8 text-sm text-zinc-600">
@@ -430,34 +435,63 @@ export default function ProposalStudioPage({
                   <CardTitle className="text-sm font-semibold text-zinc-900">
                     {section.title}
                   </CardTitle>
-                  {mode === "hindsight" && (
+                  <div className="flex items-center gap-1.5">
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 text-xs"
-                      disabled={auditingSection === section.section_id}
+                      className="h-7 text-xs text-zinc-600"
                       onClick={() =>
-                        handleRunDeviationAudit(
-                          section.section_id,
-                          section.content_markdown
-                        )
+                        setEditingSections((prev) => ({
+                          ...prev,
+                          [section.section_id]: !prev[section.section_id],
+                        }))
                       }
                     >
-                      {auditingSection === section.section_id
-                        ? "Auditing..."
-                        : "Run Deviation Audit"}
+                      {editingSections[section.section_id] ? (
+                        <>
+                          <Eye className="mr-1 h-3.5 w-3.5" /> Preview
+                        </>
+                      ) : (
+                        <>
+                          <Pencil className="mr-1 h-3.5 w-3.5" /> Edit
+                        </>
+                      )}
                     </Button>
-                  )}
+                    {mode === "hindsight" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        disabled={auditingSection === section.section_id}
+                        onClick={() =>
+                          handleRunDeviationAudit(
+                            section.section_id,
+                            section.content_markdown
+                          )
+                        }
+                      >
+                        {auditingSection === section.section_id
+                          ? "Auditing..."
+                          : "Run Deviation Audit"}
+                      </Button>
+                    )}
+                  </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <Textarea
-                    rows={8}
-                    value={section.content_markdown}
-                    onChange={(e) =>
-                      handleSectionEdit(section.section_id, e.target.value)
-                    }
-                    className="font-mono text-xs leading-relaxed text-zinc-800"
-                  />
+                  {editingSections[section.section_id] ? (
+                    <Textarea
+                      rows={8}
+                      value={section.content_markdown}
+                      onChange={(e) =>
+                        handleSectionEdit(section.section_id, e.target.value)
+                      }
+                      className="font-mono text-xs leading-relaxed text-zinc-800"
+                    />
+                  ) : (
+                    <div className="rounded-md border border-zinc-200 bg-white px-4 py-3">
+                      <MarkdownView content={section.content_markdown} />
+                    </div>
+                  )}
 
                   {mode === "hindsight" && section.citations.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -542,7 +576,7 @@ export default function ProposalStudioPage({
         {/* Right Pane (38%): Hindsight Memory Inspector */}
         <div
           className={cn(
-            "w-[38%] overflow-y-auto bg-white p-5 transition-opacity",
+            "w-full bg-white p-4 transition-opacity sm:p-5 lg:w-[38%] lg:overflow-y-auto",
             mode === "stateless" && "opacity-45"
           )}
         >

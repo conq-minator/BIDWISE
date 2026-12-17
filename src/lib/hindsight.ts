@@ -185,24 +185,32 @@ export async function ingestDocumentToKnowledgeBank(
     tags?: string[];
   }
 ): Promise<{ status: "ready" | "pending" | "failed"; mode: string }> {
-  // Try Hindsight Knowledge Bank REST document upload first
+  // Use official Hindsight Knowledge Bank /ingest endpoint (sync so it is immediately searchable)
+  // Note: /ingest routes by filename extension, so plain text must use .md/.txt
+  const textFilename = /\.(md|txt)$/i.test(params.filename)
+    ? params.filename
+    : `${params.filename}.md`;
   try {
-    const form = new FormData();
-    const blob = new Blob([params.text], { type: "text/plain" });
-    form.append("file", blob, params.filename);
-    if (params.metadata) {
-      form.append("metadata", JSON.stringify(params.metadata));
-    }
-    if (params.tags?.length) {
-      form.append("tags", JSON.stringify(params.tags));
-    }
-
     const res = await hindsightFetch(
-      `/v1/default/knowledge-banks/${encodeURIComponent(knowledgeBankId)}/documents`,
-      { method: "POST", body: form }
+      `/v1/default/knowledge-banks/${encodeURIComponent(knowledgeBankId)}/ingest`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          items: [
+            {
+              document_id: params.filename,
+              filename: textFilename,
+              text: params.text,
+              tags: params.tags,
+              metadata: params.metadata,
+            },
+          ],
+          async: false,
+        }),
+      }
     );
     if (res.ok) {
-      return { status: "ready", mode: "knowledge_bank_rest" };
+      return { status: "ready", mode: "knowledge_bank_ingest" };
     }
   } catch {
     // Fall through to verbatim bank storage
@@ -250,6 +258,8 @@ export async function searchKnowledgeBank(
           content?: string;
           text?: string;
           score?: number;
+          filename?: string;
+          document_id?: string;
           document_name?: string;
           metadata?: Record<string, string>;
         }>;
@@ -257,11 +267,13 @@ export async function searchKnowledgeBank(
       if (Array.isArray(data.results) && data.results.length > 0) {
         return data.results.slice(0, limit).map((r) => ({
           source_doc:
+            r.filename ||
             r.document_name ||
+            r.document_id ||
             r.metadata?.doc_id ||
             "Knowledge Bank Document",
           excerpt: (r.content || r.text || "").slice(0, 420),
-          relevance_score: typeof r.score === "number" ? r.score : 0.82,
+          relevance_score: typeof r.score === "number" ? r.score : 0.85,
           freshness_tier: r.metadata?.freshness_tier || "ACTIVE",
         }));
       }

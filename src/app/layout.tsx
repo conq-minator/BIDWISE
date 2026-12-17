@@ -13,7 +13,13 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "BidWise — Persistent-Memory Proposal & RFP Intelligence",
   description:
-    "Enterprise B2B Proposal & RFP Intelligence Agent built on Hindsight & Firebase.",
+    "Enterprise B2B Proposal & RFP Intelligence Agent built on Hindsight, Groq, and Firebase. Qualifies RFPs, recommends Bid Leads, drafts grounded proposals, flags strategic deviations, and learns from every win/loss debrief.",
+  openGraph: {
+    title: "BidWise — Persistent-Memory Proposal & RFP Intelligence",
+    description:
+      "Dual-bank Hindsight memory, 4-axis Go/No-Go qualification, Stateless vs. Hindsight comparison, and Deviation Guardrails.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({
@@ -21,8 +27,26 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "BidWise",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    description:
+      "Persistent-Memory B2B Proposal & RFP Intelligence Agent powered by Hindsight, Groq, and Firebase.",
+    url: "/",
+  };
+
   return (
     <html lang="en">
+      <head>
+        <link rel="alternate" type="text/plain" href="/llms.txt" title="AI Agent Summary" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      </head>
       <body className={`${inter.className} antialiased`}>
         <TooltipProvider>
           <AuthProvider>
