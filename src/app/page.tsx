@@ -282,7 +282,9 @@ export default function DashboardPage() {
             )}
           </div>
           <p className="text-sm text-zinc-500">
-            {activeWorkspace?.name || "Organization"} · {totalDeals} deals (USAspending.gov + Maven CRM) · {docsCount} Knowledge Bank docs
+            {activeWorkspace?.name || "Booz Allen Hamilton (Demo)"} ·{" "}
+            {loading ? "Loading deals..." : `${totalDeals} deals (USAspending.gov + Maven CRM)`} ·{" "}
+            {loading ? "..." : `${docsCount} Knowledge Bank docs`}
           </p>
         </div>
         <div className="flex items-center gap-2.5">
@@ -342,10 +344,10 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-zinc-900">
-              {winRate}%
+              {loading ? "—" : `${winRate}%`}
             </div>
             <p className="mt-1 text-xs text-zinc-500">
-              {wonDeals} won out of {totalDeals} deals
+              {loading ? "Syncing Firestore..." : `${wonDeals} won out of ${totalDeals} deals`}
             </p>
           </CardContent>
         </Card>

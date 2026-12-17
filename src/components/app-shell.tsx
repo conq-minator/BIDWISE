@@ -222,7 +222,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "text-amber-700"
                 }
               >
-                {health?.hindsightOk
+                {health === null
+                  ? "Checking..."
+                  : health.hindsightOk
                   ? health.hindsightVersion
                     ? `v${health.hindsightVersion}`
                     : "Connected"
@@ -238,7 +240,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "text-amber-700"
                 }
               >
-                {health?.groqOk ? "Ready" : "Key Needed"}
+                {health === null
+                  ? "Checking..."
+                  : health.groqOk
+                  ? "Ready"
+                  : "Key Needed"}
               </span>
             </div>
             <div className="flex items-center justify-between">
