@@ -48,6 +48,18 @@ export default function RootLayout({
         />
       </head>
       <body className={`${inter.className} antialiased`}>
+        {/* Server-rendered product summary for non-JS crawlers and AI agents */}
+        <section aria-label="BidWise Product Summary" className="sr-only">
+          <h1>BidWise — Persistent-Memory Proposal & RFP Intelligence Agent</h1>
+          <p>
+            BidWise helps B2B sales and presales teams stop losing winnable RFPs by remembering why past deals were won or lost. Unlike stateless AI RFP writers that generate generic boilerplate, BidWise uses Hindsight Dual-Bank Memory (Knowledge Bank + Memory Bank) to qualify bids (Go / Conditional / No-Bid), recommend the best Deal Owner, draft grounded proposals with competitor counter-positioning, flag strategic deviations, and learn from every logged deal outcome.
+          </p>
+          <ul>
+            <li>Demo Workspace: Booz Allen Hamilton (ORG-BAH-2026) — 40 real deals from USAspending.gov and Maven CRM.</li>
+            <li>Comparison Mode: Toggle between Stateless LLM and Hindsight Memory in Proposal Studio.</li>
+            <li>AI Agent Discovery: /llms.txt, /llms-full.txt, /robots.txt, /api/agent-manifest.</li>
+          </ul>
+        </section>
         <TooltipProvider>
           <AuthProvider>
             <WorkspaceProvider>

@@ -1,60 +1,87 @@
-# BidSight
+# BidWise — Persistent-Memory Proposal & RFP Intelligence
 
-Persistent-memory B2B Proposal & RFP Intelligence Agent built on Hindsight (`https://api.hindsight.ai`), Groq, and Firebase (Auth + Cloud Firestore). BidSight qualifies incoming RFPs, recommends the best Bid Lead from historical win/loss data, drafts grounded proposals with competitor counter-positioning, flags strategic deviations, and learns from every logged outcome.
+**Live App:** https://bidwise-drab.vercel.app  
+**AI Agent Discovery:** [llms.txt](https://bidwise-drab.vercel.app/llms.txt) · [Agent Manifest JSON](https://bidwise-drab.vercel.app/api/agent-manifest)
 
-## The Real Problem
+BidWise is an enterprise B2B Proposal & RFP Intelligence Agent built on **Hindsight**, **Groq**, and **Firebase**. It helps sales and presales teams qualify incoming RFPs, recommend the strongest Bid Lead, draft grounded proposals with competitor counter-positioning, catch risky omissions before submission, and learn automatically from every win or loss.
 
-Most AI RFP tools are stateless text generators. They produce boilerplate faster, yet B2B win rates sit near 39% while teams spend 33 to 39 hours per bid. Generic LLMs do not remember why a FinTech deal was lost last quarter, which SLA credit a competitor used to win, which rigid pricing structure gets rejected, or which Deal Owner consistently closes a specific vertical.
+---
 
-## How BidSight Solves It
+## Why BidWise Works (In Plain English)
 
-- **Dual-Bank Hindsight Architecture:** Separates authoritative reference documents in the Knowledge Bank (`kb-*`) from learned deal outcomes, observations, and Mental Models in the Memory Bank (`mb-*`).
-- **Two-Step Organization Access Control:** Users sign in via Firebase Auth (`/login`: Google, Email/Password, or Demo Guest) and unlock their organization workspace via Project ID (`orgCode`) + Passcode (`/org-access`), enforced by `firestore.rules` (`memberUids`).
-- **4-Axis Go / No-Go Qualification & Bid Lead Recommendation:** Scores Technical Fit, Pricing Alignment, Past Win Similarity, and Risk Coverage—combining internal Hindsight recall with live public company research (`browser_search`) and recommending the strongest Deal Owner & Solutions Architect.
-- **Proposal Studio Hub & Cache-First Studio:** Browse all qualified RFPs in `/proposal`, compare `Stateless LLM` vs. `Hindsight Memory` side by side in `/proposal/[id]`, apply 1-click Deviation Fixes, and export `.docx` (Clean Client Copy or Internal Review Copy). Cached Firestore drafts and playbooks prevent redundant LLM calls on page reload.
-- **Closed-Loop Learning:** Every logged Win/Loss debrief in `/debriefs` retains a new Experience into Hindsight, refreshes Mental Models, and invalidates the playbook cache so the next proposal adapts immediately.
+When a company receives a Request for Proposal (RFP), the sales and engineering team spends days—often an entire week—writing a 20-page response. Even when teams use ChatGPT or generic AI tools, **they still keep losing for the exact same reasons**:
 
-## Real Data & Plug-and-Play Onboarding
+1. **Generic AI has amnesia:** It writes smooth-sounding paragraphs, but it does not remember that your last three FinTech deals were lost because you quoted a rigid upfront price instead of a 2-week paid discovery phase, or that a rival like `Vanguard Systems` always offers a 30-day sandbox pilot.
+2. **Teams chase unwinnable deals:** Without checking past outcomes, teams waste 30+ hours writing proposals for low-margin or impossible-deadline RFPs they should have declined on day one.
+3. **Lessons get lost in Slack and email:** When a deal is lost, the real reason sits in a rep's head or a chat thread—and the same mistake repeats next quarter.
 
-- **Real Public Datasets (`scripts/fetch-real-data.ts`):** Pre-loads real federal contract awards from USAspending.gov and real CRM pipeline records (`sales_pipeline.csv`) across two isolated demo organizations:
-  - **Booz Allen Hamilton** (`ORG-BAH-2026`, passcode: `bidsight-demo`)
-  - **Accenture Federal Services** (`ORG-AFS-2026`, passcode: `afs-2026`)
-- **Company Onboarding (`/onboarding`):** Provision a new isolated workspace (`orgCode` + passcode + `mb-*`/`kb-*`), drop `.pdf`/`.docx`/`.md`/`.zip` proposals with PII redaction, map arbitrary `.csv`/`.xlsx` CRM exports, paste raw Slack/email debriefs, or connect live webhooks in `/settings/integrations`.
+### How BidWise Solves It (Step by Step)
+
+1. **Checks Your Memory Before Writing (`/rfp/new`):** When you upload a new RFP, BidWise looks up your past wins, losses, and competitor debriefs in Hindsight—and runs a quick public web check on new prospects—to give a clear **BID / CONDITIONAL-BID / NO-BID** score and recommend which **Deal Owner** and **Solutions Architect** have the highest win rate in that industry.
+2. **Writes From Proven Wins, Not Guesswork (`/proposal/[id]`):** BidWise pulls exact approved passages from your **Knowledge Bank** (past winning proposals) and injects lessons from your **Memory Bank** (such as countering a competitor's pilot offer or putting HIPAA compliance on page 1). You can flip a single switch to compare a **Stateless LLM** draft against the **Hindsight Memory** draft side by side.
+3. **Catches Mistakes Before You Send:** Deviation Guardrails flag risky omissions backed by real historical proof and let you apply a 1-click fix before exporting a clean Word (`.docx`) file for the client.
+4. **Gets Smarter After Every Deal (`/debriefs`):** Whenever your team logs whether a deal Won or Lost, BidWise stores that experience in Hindsight and updates your company's Playbooks automatically—so the very next proposal adapts immediately.
+
+---
+
+## Real-World Industry Evidence (Why This Problem Matters)
+
+The pain BidWise solves is documented across B2B presales benchmarks:
+
+- **The "AI Paradox" (39% Win Rate Despite 79% AI Adoption):** According to **Loopio's RFP Response Trends & Benchmarks Report** (developed with APMP, surveying 1,500+ organizations), teams submit an average of **166 RFPs per year** and spend **33 hours per RFP**, yet average win rates fell to **39%** even though **79% of RFP teams already use generative AI**. Generic AI produces boilerplate faster, saturating buyers with identical-sounding proposals while failing to fix underlying knowledge and strategy gaps.
+  - Reference: [Loopio RFP Trends & Benchmarks](https://www.loopio.com/blog/rfp-trends-benchmarks/)
+- **Go/No-Go Discipline Separates Winners:** Presales research shows **71% of high-win-rate teams** enforce a formal Go/No-Go checkpoint before committing engineering hours, avoiding "reactive bidding" on wired or low-fit deals.
+  - Reference: [Loopio — How to Build a Go/No-Go Process](https://www.loopio.com/blog/go-no-go-process/) · [HeyIris — Improving RFP Win Rates](https://www.heyiris.ai/blog/rfp-win-rates)
+- **Closing the Loop with Win/Loss Debriefs:** B2B win/loss analysis studies emphasize that capturing structured buyer objections—rather than blaming "price"—and feeding them directly back into qualification and proposal playbooks is what turns lost bids into future wins.
+  - Reference: [Loopio — Win/Loss Analysis Guide](https://www.loopio.com/blog/win-loss-analysis/)
+
+---
+
+## Plugging In Your Own Company Data
+
+Teams can onboard an isolated workspace in `/onboarding` without writing code:
+
+- **Organization Access Gate (`/org-access`):** Each company workspace is isolated by a Project ID (`orgCode`) and salted SHA-256 Passcode, enforced by Firebase `firestore.rules` (`memberUids`).
+- **Bulk Proposal Upload:** Drop `.pdf`, `.docx`, `.md`, `.txt`, or `.zip` folders. BidWise extracts text, flags scanned PDFs, runs optional PII redaction, auto-tags metadata, and ingests raw documents into your Knowledge Bank.
+- **CRM CSV / Excel Auto-Mapper:** Upload any Salesforce, HubSpot, or custom `.csv`/`.xlsx` export. An LLM auto-maps arbitrary columns (including `Deal Owner` and `Solutions Architect`) and retains deals with original timestamps.
+- **Slack / Email Debrief Paste & Live Webhooks:** Paste raw `#wins-and-losses` threads or connect HubSpot/Salesforce/Zapier to `POST /api/integrations/webhook/crm`.
+
+---
 
 ## Architecture & Tech Stack
 
 - **Frontend:** Next.js 16.5.3 (App Router, TypeScript, Turbopack), React 19.3.1, Tailwind CSS v4.3, shadcn/ui, Recharts, Lucide icons.
-- **Auth & Database:** Firebase Auth + Cloud Firestore (`firebase@13.5.1`) with strict `memberUids` rules in `firestore.rules`.
-- **Agent Memory:** `@vectorize-io/hindsight-client` (`https://api.hindsight.ai`) strictly inside `/api/*` routes.
-- **LLM Inference:** Vercel AI SDK (`ai` + `@ai-sdk/groq`) with `openai/gpt-oss-120b` (structured outputs + `browser_search`) and `qwen/qwen3-32b`.
-- **Document Processing:** `unpdf` (PDF), `mammoth` (DOCX), `papaparse` & `exceljs` (CSV/XLSX), `jszip` (ZIP), `docx` (Word `.docx` export).
+- **Auth & Operational Store:** Firebase Auth + Cloud Firestore (`firebase@13.5.1`) with Cache-First draft (`drafts/${rfpId}_${mode}`) and playbook (`workspaces.cachedPlaybooks`) loading so page reloads trigger zero redundant LLM calls.
+- **Agent Memory:** `@vectorize-io/hindsight-client` (`https://api.hindsight.ai`) Dual-Bank architecture (`mb-*` Memory Bank + `kb-*` Knowledge Bank) strictly inside server `/api/*` routes.
+- **LLM Inference:** Vercel AI SDK (`ai` + `@ai-sdk/groq`) with `openai/gpt-oss-120b` (structured outputs + server-side `browser_search`) and `openai/gpt-oss-20b` (fast parsing & stateless baseline).
+- **Document Processing & Export:** `unpdf`, `mammoth`, `papaparse`, `exceljs`, `jszip`, `docx` (Word `.docx` export with Clean Client Copy vs. Internal Review Copy).
+
+---
+
+## Pre-Loaded Real-Company Demo Workspaces
+
+Open https://bidwise-drab.vercel.app directly (no login wall—auto-loads **Booz Allen Hamilton**), or switch organizations via **Join Existing Organization** on `/org-access`:
+
+1. **Booz Allen Hamilton** — Project ID: `ORG-BAH-2026` · Passcode: `bidsight-demo`
+   - Populated with 15 real federal IT/cyber/AI awards from **USAspending.gov**, 14 real pipeline records from **Maven CRM (`sales_pipeline.csv`)**, and 11 structured win/loss pattern debriefs.
+2. **Accenture Federal Services** — Project ID: `ORG-AFS-2026` · Passcode: `afs-2026`
+   - Populated with 10 real federal modernization awards from **USAspending.gov** + 2 competitive debriefs to demonstrate strict multi-organization isolation.
+
+---
 
 ## Running Locally
 
-1. **Enter the repository directory and install dependencies:**
+1. **Clone and enter the repository:**
    ```bash
+   git clone https://github.com/conq-minator/hyderabad-hackathon-project.git
    cd hyderabad-hackathon-project
    npm install
    ```
 
 2. **Configure `.env.local`:**
-   Copy `.env.example` to `.env.local` and set:
-   - `HINDSIGHT_API_URL=https://api.hindsight.ai` and `HINDSIGHT_API_KEY`
-   - `GROQ_API_KEY`
-   - Your 6 `NEXT_PUBLIC_FIREBASE_*` keys
+   Copy `.env.example` to `.env.local` and set `HINDSIGHT_API_URL=https://api.hindsight.ai`, `HINDSIGHT_API_KEY`, `GROQ_API_KEY`, and your 6 `NEXT_PUBLIC_FIREBASE_*` keys.
 
-3. **Apply Firestore Security Rules:**
-   Deploy `firestore.rules` to your Firebase project and enable **Google**, **Email/Password**, and **Anonymous** providers in Firebase Authentication.
-
-4. **Start the dev server:**
+3. **Start the dev server:**
    ```bash
    npm run dev
    ```
-
-## Demo Walkthrough
-
-1. **Sign In (`/login`):** Click **Demo Guest Access** (or Google / Email).
-2. **Unlock an Organization (`/org-access`):** Click **Demo Organization Credentials → Fill Demo Credentials** for **Booz Allen Hamilton (`ORG-BAH-2026` / `bidsight-demo`)** and unlock.
-3. **Overview (`/`):** Click **Seed Real Workspace Data** (if empty) to populate USAspending.gov + Maven CRM deals, review the Win/Loss charts, Owner Win-Rate mini-table, and cached Playbooks.
-4. **Qualify & Draft (`/rfp/new` → `/proposal/[id]`):** Load **Demo RFP A (Meridian Bank)**, inspect the Match Score, Recommended Bid Lead, and `Vanguard Systems` counter-strategy, then toggle `Stateless LLM` vs. `Hindsight Memory` in the Studio.
-5. **Test Multi-Org Isolation (`/org-access`):** Join **Accenture Federal Services (`ORG-AFS-2026` / `afs-2026`)** and switch between organizations in the left rail.

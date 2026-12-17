@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /api/agent-manifest
+Allow: /api/health
+Disallow: /api/ingest/
+Disallow: /api/integrations/
+Disallow: /api/seed
+Disallow: /api/workspaces
+Disallow: /api/deals/
+Disallow: /api/proposal/
+Disallow: /api/rfp/
+
+# AI Agent Discovery
+# Summary: https://bidwise-drab.vercel.app/llms.txt
+# Full Spec: https://bidwise-drab.vercel.app/llms-full.txt
+# JSON Manifest: https://bidwise-drab.vercel.app/api/agent-manifest
