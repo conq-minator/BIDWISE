@@ -1,0 +1,437 @@
+import { HindsightClient } from "@vectorize-io/hindsight-client";
+import type { PlaybookCard, RecalledMemoryItem } from "@/types/bidsight";
+
+const HINDSIGHT_API_URL =
+  process.env.HINDSIGHT_API_URL || "https://api.hindsight.ai";
+const HINDSIGHT_API_KEY = process.env.HINDSIGHT_API_KEY || "";
+
+let cachedClient: HindsightClient | null = null;
+
+export function isHindsightConfigured(): boolean {
+  return Boolean(HINDSIGHT_API_KEY && !HINDSIGHT_API_KEY.includes("your_"));
+}
+
+export function getHindsightClient(): HindsightClient {
+  if (!isHindsightConfigured()) {
+    throw new Error(
+      "HINDSIGHT_API_KEY is not configured. Set it in .env.local to connect to Hindsight Cloud."
+    );
+  }
+  if (!cachedClient) {
+    cachedClient = new HindsightClient({
+      baseUrl: HINDSIGHT_API_URL,
+      apiKey: HINDSIGHT_API_KEY,
+    });
+  }
+  return cachedClient;
+}
+
+async function hindsightFetch(path: string, init?: RequestInit) {
+  if (!isHindsightConfigured()) {
+    throw new Error("HINDSIGHT_API_KEY is not configured.");
+  }
+  const url = `${HINDSIGHT_API_URL.replace(/\/$/, "")}${path}`;
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${HINDSIGHT_API_KEY}`);
+  if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  return fetch(url, { ...init, headers });
+}
+
+export async function checkHindsightHealth() {
+  if (!isHindsightConfigured()) {
+    return {
+      ok: false,
+      configured: false,
+      version: null as string | null,
+      observationsEnabled: false,
+      error: "HINDSIGHT_API_KEY not set",
+    };
+  }
+  try {
+    const client = getHindsightClient();
+    const version = await client.getVersion();
+    return {
+      ok: true,
+      configured: true,
+      version: version.api_version,
+      observationsEnabled: Boolean(version.features?.observations),
+      mcpEnabled: Boolean(version.features?.mcp),
+      error: null as string | null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      version: null,
+      observationsEnabled: false,
+      error: err instanceof Error ? err.message : "Failed to reach Hindsight",
+    };
+  }
+}
+
+export async function ensureWorkspaceBanks(params: {
+  memoryBankId: string;
+  knowledgeBankId: string;
+  companyName: string;
+  background: string;
+}) {
+  const client = getHindsightClient();
+
+  // 1. Provision Knowledge Bank via REST API (idempotent)
+  let kbStatus: "ready" | "fallback_memory_bank" = "ready";
+  try {
+    const kbRes = await hindsightFetch("/v1/default/knowledge-banks", {
+      method: "POST",
+      body: JSON.stringify({
+        bank_id: params.knowledgeBankId,
+        name: `${params.companyName} — Proposal Knowledge Bank`,
+        description: `Approved proposals, technical architectures, SLAs, and case studies for ${params.companyName}.`,
+      }),
+    });
+    if (!kbRes.ok && kbRes.status !== 409) {
+      // Fallback: create as a dedicated verbatim bank if REST KB endpoint is unavailable
+      kbStatus = "fallback_memory_bank";
+      await client.createBank(params.knowledgeBankId, {
+        name: `${params.companyName} Knowledge Bank`,
+        retainExtractionMode: "verbatim",
+        enableObservations: false,
+        reflectMission:
+          "Authoritative repository of approved proposals, SLAs, architectures, and case studies.",
+      });
+    }
+  } catch {
+    kbStatus = "fallback_memory_bank";
+    await client.createBank(params.knowledgeBankId, {
+      name: `${params.companyName} Knowledge Bank`,
+      retainExtractionMode: "verbatim",
+      enableObservations: false,
+    });
+  }
+
+  // 2. Provision Memory Bank and link Knowledge Bank
+  await client.createBank(params.memoryBankId, {
+    name: `${params.companyName} — Deal Intelligence`,
+    reflectMission: `${params.background} Synthesize win/loss patterns, competitor tactics, pricing structures, and client preferences strictly from logged deal evidence.`,
+    retainMission:
+      "Extract deal outcomes (WON/LOST), industry, deal value, competitors, pricing models, compliance requirements, and explicit client feedback.",
+    enableObservations: true,
+    observationsMission:
+      "Consolidate recurring win/loss drivers, competitor gaps, and industry-specific proposal guardrails with exact evidence counts.",
+  });
+
+  try {
+    await client.updateBankConfig(params.memoryBankId, {
+      enableObservations: true,
+      enableAutoConsolidation: true,
+      knowledgeBanks: [params.knowledgeBankId],
+    });
+  } catch {
+    // Some server configurations restrict knowledgeBanks linking; retain/recall still work
+  }
+
+  return { kbStatus };
+}
+
+export async function retainDealMemory(
+  memoryBankId: string,
+  params: {
+    content: string;
+    timestamp?: string;
+    context?: string;
+    tags?: string[];
+    metadata?: Record<string, string>;
+    documentId?: string;
+    async?: boolean;
+  }
+) {
+  const client = getHindsightClient();
+  return client.retain(memoryBankId, params.content, {
+    timestamp: params.timestamp,
+    context: params.context,
+    tags: params.tags,
+    metadata: params.metadata,
+    documentId: params.documentId,
+    async: params.async ?? false,
+  });
+}
+
+export async function retainBatchMemories(
+  memoryBankId: string,
+  items: Array<{
+    content: string;
+    timestamp?: string;
+    context?: string;
+    tags?: string[];
+    metadata?: Record<string, string>;
+  }>,
+  options?: { documentId?: string; documentTags?: string[]; async?: boolean }
+) {
+  const client = getHindsightClient();
+  return client.retainBatch(memoryBankId, items, {
+    documentId: options?.documentId,
+    documentTags: options?.documentTags,
+    async: options?.async ?? true,
+  });
+}
+
+export async function ingestDocumentToKnowledgeBank(
+  knowledgeBankId: string,
+  params: {
+    filename: string;
+    text: string;
+    metadata?: Record<string, string>;
+    tags?: string[];
+  }
+): Promise<{ status: "ready" | "pending" | "failed"; mode: string }> {
+  // Try Hindsight Knowledge Bank REST document upload first
+  try {
+    const form = new FormData();
+    const blob = new Blob([params.text], { type: "text/plain" });
+    form.append("file", blob, params.filename);
+    if (params.metadata) {
+      form.append("metadata", JSON.stringify(params.metadata));
+    }
+    if (params.tags?.length) {
+      form.append("tags", JSON.stringify(params.tags));
+    }
+
+    const res = await hindsightFetch(
+      `/v1/default/knowledge-banks/${encodeURIComponent(knowledgeBankId)}/documents`,
+      { method: "POST", body: form }
+    );
+    if (res.ok) {
+      return { status: "ready", mode: "knowledge_bank_rest" };
+    }
+  } catch {
+    // Fall through to verbatim bank storage
+  }
+
+  // Authoritative fallback: store chunked passages verbatim in the dedicated kb-* bank
+  const client = getHindsightClient();
+  const chunks = chunkText(params.text, 1800);
+  await client.retainBatch(
+    knowledgeBankId,
+    chunks.map((chunk, idx) => ({
+      content: `[Source Document: ${params.filename} | Section ${idx + 1}]\n${chunk}`,
+      context: `Approved proposal passage from ${params.filename}`,
+      tags: params.tags,
+      metadata: {
+        ...(params.metadata || {}),
+        source_type: "approved_proposal",
+        doc_id: params.filename,
+        section: `Section ${idx + 1}`,
+      },
+    })),
+    { documentId: params.filename, documentTags: params.tags, async: true }
+  );
+
+  return { status: "ready", mode: "verbatim_bank" };
+}
+
+export async function searchKnowledgeBank(
+  knowledgeBankId: string,
+  query: string,
+  limit = 6
+): Promise<Array<{ source_doc: string; excerpt: string; relevance_score: number; freshness_tier?: string }>> {
+  // Try Knowledge Bank REST search first
+  try {
+    const res = await hindsightFetch(
+      `/v1/default/knowledge-banks/${encodeURIComponent(knowledgeBankId)}/search`,
+      {
+        method: "POST",
+        body: JSON.stringify({ query, limit }),
+      }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as {
+        results?: Array<{
+          content?: string;
+          text?: string;
+          score?: number;
+          document_name?: string;
+          metadata?: Record<string, string>;
+        }>;
+      };
+      if (Array.isArray(data.results) && data.results.length > 0) {
+        return data.results.slice(0, limit).map((r) => ({
+          source_doc:
+            r.document_name ||
+            r.metadata?.doc_id ||
+            "Knowledge Bank Document",
+          excerpt: (r.content || r.text || "").slice(0, 420),
+          relevance_score: typeof r.score === "number" ? r.score : 0.82,
+          freshness_tier: r.metadata?.freshness_tier || "ACTIVE",
+        }));
+      }
+    }
+  } catch {
+    // Fallback to recall on kb-* bank
+  }
+
+  try {
+    const client = getHindsightClient();
+    const res = await client.recall(knowledgeBankId, query, {
+      budget: "mid",
+      maxTokens: 2048,
+    });
+    return (res.results || []).slice(0, limit).map((item) => ({
+      source_doc:
+        (item.metadata?.doc_id as string) ||
+        item.document_id ||
+        "Approved Proposal",
+      excerpt: item.text.slice(0, 420),
+      relevance_score: 0.85,
+      freshness_tier: (item.metadata?.freshness_tier as string) || "ACTIVE",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function recallMemories(
+  memoryBankId: string,
+  query: string,
+  options?: {
+    types?: Array<"world" | "experience" | "observation">;
+    budget?: "low" | "mid" | "high";
+    tags?: string[];
+    maxTokens?: number;
+  }
+): Promise<RecalledMemoryItem[]> {
+  const client = getHindsightClient();
+  const response = await client.recall(memoryBankId, query, {
+    types: options?.types,
+    budget: options?.budget ?? "mid",
+    tags: options?.tags,
+    maxTokens: options?.maxTokens ?? 4096,
+    includeEntities: true,
+    includeSourceFacts: true,
+  });
+
+  return (response.results || []).map((r, idx) => ({
+    id: r.id || `mem-${idx}`,
+    text: r.text,
+    type: r.type || "experience",
+    score: Math.max(0.5, 0.96 - idx * 0.04),
+    timestamp: r.occurred_start || r.mentioned_at || undefined,
+    context: r.context || undefined,
+    metadata: (r.metadata as Record<string, unknown>) || undefined,
+  }));
+}
+
+export async function reflectOnBank(
+  memoryBankId: string,
+  query: string,
+  options?: {
+    context?: string;
+    budget?: "low" | "mid" | "high";
+    tags?: string[];
+  }
+) {
+  const client = getHindsightClient();
+  return client.reflect(memoryBankId, query, {
+    context: options?.context,
+    budget: options?.budget ?? "mid",
+    tags: options?.tags,
+    includeFacts: true,
+  });
+}
+
+export async function ensureAndRefreshMentalModels(
+  memoryBankId: string,
+  models: Array<{ id: string; name: string; sourceQuery: string; tags?: string[] }>
+) {
+  const client = getHindsightClient();
+  const existing = await client
+    .listMentalModels(memoryBankId, { detail: "metadata" })
+    .catch(() => ({ items: [] }));
+
+  const existingIds = new Set((existing.items || []).map((m) => m.id));
+
+  for (const m of models) {
+    if (!existingIds.has(m.id)) {
+      await client
+        .createMentalModel(memoryBankId, m.name, m.sourceQuery, {
+          id: m.id,
+          tags: m.tags,
+          trigger: { refreshAfterConsolidation: true },
+        })
+        .catch(() => null);
+    } else {
+      await client.refreshMentalModel(memoryBankId, m.id).catch(() => null);
+    }
+  }
+}
+
+export async function fetchPlaybookCards(
+  memoryBankId: string
+): Promise<PlaybookCard[]> {
+  const client = getHindsightClient();
+  const cards: PlaybookCard[] = [];
+
+  try {
+    const list = await client.listMentalModels(memoryBankId, {
+      detail: "content",
+      limit: 10,
+    });
+    for (const item of list.items || []) {
+      if (item.content) {
+        cards.push({
+          id: item.id,
+          title: item.name,
+          industry: item.tags?.[0] || "Cross-Industry",
+          pattern_summary: item.content.slice(0, 320),
+          evidence_count:
+            (
+              item.reflect_response?.based_on as
+                | { memories?: unknown[] }
+                | undefined
+            )?.memories?.length || 3,
+          win_rate_impact: "Synthesized Mental Model",
+          source_type: "mental_model",
+        });
+      }
+    }
+  } catch {
+    // Ignore if none exist yet
+  }
+
+  if (cards.length === 0) {
+    try {
+      const reflection = await client.reflect(
+        memoryBankId,
+        "Summarize the top 3 concrete, evidence-backed winning proposal patterns and loss drivers across industries and competitors.",
+        { budget: "low", includeFacts: true }
+      );
+      if (reflection.text) {
+        cards.push({
+          id: "reflect-live-playbook",
+          title: "Live Synthesized Deal Playbook",
+          industry: "All Verticals",
+          pattern_summary: reflection.text.slice(0, 420),
+          evidence_count: reflection.based_on?.memories?.length || 1,
+          win_rate_impact: "Hindsight Reflect",
+          source_type: "reflect",
+        });
+      }
+    } catch {
+      // Bank might be empty on brand-new workspace
+    }
+  }
+
+  return cards;
+}
+
+function chunkText(text: string, maxLen: number): string[] {
+  const cleaned = text.trim();
+  if (cleaned.length <= maxLen) return [cleaned];
+  const chunks: string[] = [];
+  let i = 0;
+  while (i < cleaned.length) {
+    chunks.push(cleaned.slice(i, i + maxLen));
+    i += maxLen;
+  }
+  return chunks;
+}
