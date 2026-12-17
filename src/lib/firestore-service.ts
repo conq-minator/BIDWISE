@@ -326,6 +326,16 @@ export async function saveDeal(deal: DealRecord): Promise<void> {
   await setDoc(doc(db, COL.deals, deal.id), deal);
 }
 
+export async function saveDealsBatch(dealList: DealRecord[]): Promise<void> {
+  if (dealList.length === 0) return;
+  const db = getFirestoreDb();
+  const batch = writeBatch(db);
+  for (const deal of dealList) {
+    batch.set(doc(db, COL.deals, deal.id), deal);
+  }
+  await batch.commit();
+}
+
 // --- RFPs ---
 export async function listRfps(workspaceId: string): Promise<RfpRecord[]> {
   const db = getFirestoreDb();

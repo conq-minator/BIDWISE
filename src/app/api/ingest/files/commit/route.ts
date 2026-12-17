@@ -89,23 +89,31 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    let hindsightRetained = false;
+    let hindsightError: string | null = null;
     if (isHindsightConfigured() && validItems.length > 0) {
-      await retainBatchMemories(
-        parsed.memoryBankId,
-        validItems.map((item) => ({
-          content: `[${item.docType}] ${item.filename} for ${item.clientName} (${item.industry}, dated ${item.effectiveDate}): ${item.summary}`,
-          timestamp: new Date(item.effectiveDate).toISOString(),
-          context: `Historical ${item.docType} ingested during onboarding`,
-          tags: [item.industry, item.docType],
-          metadata: {
-            filename: item.filename,
-            client: item.clientName,
-            industry: item.industry,
-            freshness_tier: computeFreshnessTier(item.effectiveDate),
-          },
-        })),
-        { documentId: `onboarding-batch-${Date.now()}`, async: true }
-      ).catch(() => null);
+      try {
+        await retainBatchMemories(
+          parsed.memoryBankId,
+          validItems.map((item) => ({
+            content: `[${item.docType}] ${item.filename} for ${item.clientName} (${item.industry}, dated ${item.effectiveDate}): ${item.summary}`,
+            timestamp: new Date(item.effectiveDate).toISOString(),
+            context: `Historical ${item.docType} ingested during onboarding`,
+            tags: [item.industry, item.docType],
+            metadata: {
+              filename: item.filename,
+              client: item.clientName,
+              industry: item.industry,
+              freshness_tier: computeFreshnessTier(item.effectiveDate),
+            },
+          })),
+          { async: false }
+        );
+        hindsightRetained = true;
+      } catch (err) {
+        hindsightError =
+          err instanceof Error ? err.message : "Hindsight retainBatch failed";
+      }
     }
 
     return NextResponse.json({
@@ -114,6 +122,8 @@ export async function POST(req: NextRequest) {
       pending_count: pendingCount,
       failed_count: failedCount,
       skipped_scanned: parsed.items.length - validItems.length,
+      hindsightRetained,
+      hindsightError,
       docs,
     });
   } catch (err) {

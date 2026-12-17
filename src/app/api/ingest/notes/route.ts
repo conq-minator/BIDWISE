@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateStructured, isGroqConfigured } from "@/lib/groq";
-import { retainBatchMemories, isHindsightConfigured } from "@/lib/hindsight";
+import {
+  retainBatchMemories,
+  ensureAndRefreshMentalModels,
+  isHindsightConfigured,
+} from "@/lib/hindsight";
 import { scanAndRedactPii } from "@/lib/pii";
 
 const notesInputSchema = z.object({
@@ -62,6 +66,7 @@ export async function POST(req: NextRequest) {
 
     const now = new Date().toISOString();
 
+    let hindsightRetained = false;
     if (isHindsightConfigured() && extracted.length > 0) {
       await retainBatchMemories(
         parsed.memoryBankId,
@@ -84,7 +89,21 @@ export async function POST(req: NextRequest) {
             deal_owner: item.dealOwner,
           },
         })),
-        { async: true }
+        { async: false }
+      );
+      hindsightRetained = true;
+
+      const industries = Array.from(
+        new Set(extracted.map((i) => i.industry))
+      ).slice(0, 2);
+      await ensureAndRefreshMentalModels(
+        parsed.memoryBankId,
+        industries.map((ind) => ({
+          id: `playbook-${ind.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          name: `${ind} Deal Playbook`,
+          sourceQuery: `Synthesize winning patterns and loss drivers in ${ind}.`,
+          tags: [ind],
+        }))
       ).catch(() => null);
     }
 
@@ -92,6 +111,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       count: extracted.length,
       piiRedactedCount: pii.findingsCount,
+      hindsightRetained,
       items: extracted,
     });
   } catch (err) {

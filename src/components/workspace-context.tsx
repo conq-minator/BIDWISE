@@ -20,7 +20,7 @@ interface WorkspaceContextValue {
   activeWorkspaceId: string;
   activeWorkspace: WorkspaceRecord | null;
   setActiveWorkspaceId: (id: string) => void;
-  refreshWorkspaces: () => Promise<WorkspaceRecord[]>;
+  refreshWorkspaces: (preferredId?: string) => Promise<WorkspaceRecord[]>;
   loading: boolean;
 }
 
@@ -40,7 +40,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const autoBootstrapRef = useRef(false);
 
-  const refreshWorkspaces = useCallback(async () => {
+  const refreshWorkspaces = useCallback(async (preferredId?: string) => {
     if (!firebaseReady || !user) {
       setWorkspaces([]);
       setActiveId("");
@@ -78,7 +78,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         typeof window !== "undefined"
           ? window.localStorage.getItem(`bidwise_workspace_${user.uid}`)
           : null;
-      if (saved && list.some((w) => w.id === saved)) {
+      if (preferredId && list.some((w) => w.id === preferredId)) {
+        setActiveId(preferredId);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(`bidwise_workspace_${user.uid}`, preferredId);
+        }
+      } else if (saved && list.some((w) => w.id === saved)) {
         setActiveId(saved);
       } else if (list.length > 0) {
         setActiveId(list[0].id);

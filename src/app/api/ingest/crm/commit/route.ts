@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   retainBatchMemories,
   reflectOnBank,
+  ensureAndRefreshMentalModels,
   isHindsightConfigured,
 } from "@/lib/hindsight";
 import type { DealRecord } from "@/types/bidsight";
@@ -117,24 +118,47 @@ export async function POST(req: NextRequest) {
     }
 
     let playbookPreview: string | null = null;
+    let hindsightRetained = false;
+    let hindsightError: string | null = null;
     if (isHindsightConfigured() && retainItems.length > 0) {
-      await retainBatchMemories(parsed.memoryBankId, retainItems, {
-        documentId: `crm-import-${Date.now()}`,
-        async: true,
-      }).catch(() => null);
+      try {
+        await retainBatchMemories(parsed.memoryBankId, retainItems, {
+          async: false,
+        });
+        hindsightRetained = true;
 
-      const reflection = await reflectOnBank(
-        parsed.memoryBankId,
-        "Synthesize key win/loss patterns and Deal Owner strengths from these imported CRM deals.",
-        { budget: "low" }
-      ).catch(() => null);
-      playbookPreview = reflection?.text || null;
+        const industries = Array.from(new Set(deals.map((d) => d.industry))).slice(
+          0,
+          2
+        );
+        await ensureAndRefreshMentalModels(
+          parsed.memoryBankId,
+          industries.map((ind) => ({
+            id: `playbook-${ind.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+            name: `${ind} Deal Playbook`,
+            sourceQuery: `Synthesize winning patterns, pricing structures, Deal Owner strengths, and loss drivers in ${ind}.`,
+            tags: [ind],
+          }))
+        );
+
+        const reflection = await reflectOnBank(
+          parsed.memoryBankId,
+          "Synthesize key win/loss patterns and Deal Owner strengths from these imported CRM deals.",
+          { budget: "low" }
+        ).catch(() => null);
+        playbookPreview = reflection?.text || null;
+      } catch (err) {
+        hindsightError =
+          err instanceof Error ? err.message : "Hindsight CRM retain failed";
+      }
     }
 
     return NextResponse.json({
       ok: true,
       importedCount: deals.length,
       deals,
+      hindsightRetained,
+      hindsightError,
       playbookPreview,
     });
   } catch (err) {

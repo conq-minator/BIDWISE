@@ -140,6 +140,12 @@ export default function DashboardPage() {
       setLoading(false);
       return;
     }
+    if (!activeWorkspace.isDemo) {
+      setDeals([]);
+      setRfps([]);
+      setDocsCount(0);
+      setPlaybooks([]);
+    }
     setLoading(true);
     try {
       const [dealList, rfpList, docList] = await Promise.all([

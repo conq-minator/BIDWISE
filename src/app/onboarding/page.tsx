@@ -21,7 +21,7 @@ import { useWorkspace } from "@/components/workspace-context";
 import {
   createOrganizationWorkspace,
   saveIngestedDoc,
-  saveDeal,
+  saveDealsBatch,
   saveDebrief,
   invalidateWorkspacePlaybooks,
 } from "@/lib/firestore-service";
@@ -105,6 +105,8 @@ export default function OnboardingPage() {
   const [crmMapping, setCrmMapping] = useState<Record<string, string | null>>({});
   const [mappingCrm, setMappingCrm] = useState(false);
   const [committingCrm, setCommittingCrm] = useState(false);
+  const [crmCommitted, setCrmCommitted] = useState(false);
+  const [finishing, setFinishing] = useState(false);
 
   const [rawNotes, setRawNotes] = useState("");
   const [importingNotes, setImportingNotes] = useState(false);
@@ -145,7 +147,7 @@ export default function OnboardingPage() {
         },
         user
       );
-      await refreshWorkspaces();
+      await refreshWorkspaces(ws.id);
       setActiveWorkspaceId(ws.id);
       setNewOrgCreds({
         orgCode: ws.orgCode,
@@ -186,8 +188,11 @@ export default function OnboardingPage() {
     }
   };
 
-  const handleCommitFiles = async () => {
-    if (!activeWorkspace) return;
+  const handleCommitFiles = async (): Promise<boolean> => {
+    if (!activeWorkspace) {
+      toast.error("Create or select an organization workspace first.");
+      return false;
+    }
     setCommittingFiles(true);
     try {
       const res = await fetch("/api/ingest/files/commit", {
@@ -207,10 +212,19 @@ export default function OnboardingPage() {
         }
         await invalidateWorkspacePlaybooks(activeWorkspace.id);
         setIngestStats(json);
-        toast.success(`Ingested ${json.ready_count} document(s) into Hindsight`);
+        if (json.hindsightError) {
+          toast.warning(`Saved to Firestore; Hindsight warning: ${json.hindsightError}`);
+        } else {
+          toast.success(`Ingested ${json.ready_count} document(s) into Firestore & Hindsight`);
+        }
+        return true;
       } else {
         toast.error(json.error || "Ingest failed");
+        return false;
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save documents");
+      return false;
     } finally {
       setCommittingFiles(false);
     }
@@ -232,6 +246,7 @@ export default function OnboardingPage() {
         setCrmHeaders(json.headers);
         setCrmRows(json.rows);
         setCrmMapping(json.mapping);
+        setCrmCommitted(false);
         toast.success(`Auto-mapped ${json.totalRows} CRM rows`);
       } else {
         toast.error(json.error || "CRM mapping failed");
@@ -241,8 +256,11 @@ export default function OnboardingPage() {
     }
   };
 
-  const handleCommitCrm = async () => {
-    if (!activeWorkspace) return;
+  const handleCommitCrm = async (): Promise<boolean> => {
+    if (!activeWorkspace) {
+      toast.error("No active workspace selected.");
+      return false;
+    }
     setCommittingCrm(true);
     try {
       const res = await fetch("/api/ingest/crm/commit", {
@@ -257,22 +275,31 @@ export default function OnboardingPage() {
       });
       const json = await res.json();
       if (json.ok) {
-        for (const deal of (json.deals || []) as DealRecord[]) {
-          await saveDeal(deal);
-        }
+        const importedDeals = (json.deals || []) as DealRecord[];
+        await saveDealsBatch(importedDeals);
         await invalidateWorkspacePlaybooks(activeWorkspace.id);
-        await refreshWorkspaces();
-        toast.success(`Imported ${json.importedCount} CRM deals into Firestore & Hindsight`);
+        await refreshWorkspaces(activeWorkspace.id);
+        setCrmCommitted(true);
+        if (json.hindsightError) {
+          toast.warning(`Saved ${json.importedCount} deals to Firestore; Hindsight note: ${json.hindsightError}`);
+        } else {
+          toast.success(`Imported ${json.importedCount} CRM deals into Firestore & Hindsight`);
+        }
+        return true;
       } else {
         toast.error(json.error || "CRM import failed");
+        return false;
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save CRM deals");
+      return false;
     } finally {
       setCommittingCrm(false);
     }
   };
 
-  const handleImportNotes = async () => {
-    if (!rawNotes.trim() || !activeWorkspace) return;
+  const handleImportNotes = async (): Promise<boolean> => {
+    if (!rawNotes.trim() || !activeWorkspace) return false;
     setImportingNotes(true);
     try {
       const res = await fetch("/api/ingest/notes", {
@@ -287,8 +314,9 @@ export default function OnboardingPage() {
       const json = await res.json();
       if (json.ok) {
         const now = new Date().toISOString();
+        const noteDeals: DealRecord[] = [];
         for (const item of json.items || []) {
-          await saveDeal({
+          noteDeals.push({
             id: `note-${crypto.randomUUID()}`,
             workspaceId: activeWorkspace.id,
             dealTitle: item.dealTitle,
@@ -322,15 +350,39 @@ export default function OnboardingPage() {
             createdAt: now,
           });
         }
+        await saveDealsBatch(noteDeals);
         await invalidateWorkspacePlaybooks(activeWorkspace.id);
-        await refreshWorkspaces();
+        await refreshWorkspaces(activeWorkspace.id);
         toast.success(`Extracted & retained ${json.count} deal debrief(s)`);
         setRawNotes("");
+        return true;
       } else {
         toast.error(json.error || "Notes import failed");
+        return false;
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save debrief notes");
+      return false;
     } finally {
       setImportingNotes(false);
+    }
+  };
+
+  const handleFinishOnboarding = async () => {
+    setFinishing(true);
+    try {
+      if (crmRows.length > 0 && !crmCommitted) {
+        await handleCommitCrm();
+      }
+      if (rawNotes.trim().length >= 10) {
+        await handleImportNotes();
+      }
+      if (activeWorkspace) {
+        await refreshWorkspaces(activeWorkspace.id);
+      }
+      router.push("/");
+    } finally {
+      setFinishing(false);
     }
   };
 
@@ -629,7 +681,14 @@ export default function OnboardingPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setStep(3)}
+                      disabled={committingFiles}
+                      onClick={async () => {
+                        if (previews.length > 0 && !ingestStats) {
+                          const ok = await handleCommitFiles();
+                          if (!ok) return;
+                        }
+                        setStep(3);
+                      }}
                     >
                       Next: CRM & Debriefs <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
                     </Button>
@@ -768,8 +827,10 @@ export default function OnboardingPage() {
             </Tabs>
 
             <div className="mt-6 flex justify-end border-t border-zinc-200 pt-4">
-              <Button onClick={() => router.push("/")}>
-                Finish & Open Intelligence Overview
+              <Button onClick={handleFinishOnboarding} disabled={finishing}>
+                {finishing
+                  ? "Saving & Syncing..."
+                  : "Finish & Open Intelligence Overview"}
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </Button>
             </div>
