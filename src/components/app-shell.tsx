@@ -18,6 +18,7 @@ import {
   Copy,
   Menu,
   X,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
@@ -45,6 +46,7 @@ const NAV_ITEMS = [
   { href: "/debriefs", label: "Deal Memory & Debriefs", icon: BookOpenCheck },
   { href: "/onboarding", label: "Upload Company Data", icon: Building2 },
   { href: "/settings/integrations", label: "Integrations & Webhooks", icon: Webhook },
+  { href: "/about", label: "How BidWise Works", icon: Info },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

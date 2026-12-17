@@ -35,6 +35,7 @@ import {
   reseedWorkspaceDeals,
   updateWorkspacePlaybooks,
 } from "@/lib/firestore-service";
+import { BAH_SEED_DEALS, SEED_KNOWLEDGE_DOCS } from "@/lib/seed-data";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -72,14 +73,37 @@ export default function DashboardPage() {
   const { activeWorkspaceId, activeWorkspace, refreshWorkspaces } =
     useWorkspace();
 
-  const [deals, setDeals] = useState<DealRecord[]>([]);
+  const DEFAULT_DEMO_PLAYBOOKS: PlaybookCard[] = [
+    {
+      id: "inbuilt-fintech-playbook",
+      title: "FinTech Enterprise Pricing & Rep Playbook",
+      industry: "FinTech",
+      pattern_summary:
+        "4/4 FinTech wins used Phased Milestone + 2-Week Paid Discovery; 3/3 losses quoted a Rigid Upfront Fixed Fee. Counter Vanguard Systems' 30-day sandbox with a 14-day zero-risk POC + 99.95% SLA credits.",
+      evidence_count: 7,
+      win_rate_impact: "Synthesized Mental Model",
+      source_type: "mental_model",
+    },
+    {
+      id: "inbuilt-healthtech-playbook",
+      title: "HealthTech HIPAA Compliance Structure",
+      industry: "HealthTech",
+      pattern_summary:
+        "Winning HealthTech bids place mutual HIPAA BAA terms and AES-256/TLS 1.3 encryption architecture in Section 1 (Executive Summary). Burying compliance in Appendix C caused security screening losses.",
+      evidence_count: 4,
+      win_rate_impact: "Synthesized Mental Model",
+      source_type: "mental_model",
+    },
+  ];
+
+  const [deals, setDeals] = useState<DealRecord[]>(BAH_SEED_DEALS);
   const [rfps, setRfps] = useState<RfpRecord[]>([]);
-  const [docsCount, setDocsCount] = useState(0);
-  const [playbooks, setPlaybooks] = useState<PlaybookCard[]>([]);
+  const [docsCount, setDocsCount] = useState(SEED_KNOWLEDGE_DOCS.length);
+  const [playbooks, setPlaybooks] = useState<PlaybookCard[]>(DEFAULT_DEMO_PLAYBOOKS);
   const [playbooksUpdatedAt, setPlaybooksUpdatedAt] = useState<string | null>(
-    null
+    "2026-12-17T12:00:00Z"
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshingPlaybooks, setRefreshingPlaybooks] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
@@ -123,9 +147,22 @@ export default function DashboardPage() {
         listRfps(activeWorkspaceId),
         listIngestedDocs(activeWorkspaceId),
       ]);
-      setDeals(dealList);
+      // For Demo Workspace, keep inbuilt real deals if Firestore hasn't finished seeding yet
+      const effectiveDeals =
+        dealList.length > 0
+          ? dealList
+          : activeWorkspace.isDemo
+          ? BAH_SEED_DEALS
+          : [];
+      setDeals(effectiveDeals);
       setRfps(rfpList);
-      setDocsCount(docList.length);
+      setDocsCount(
+        docList.length > 0
+          ? docList.length
+          : activeWorkspace.isDemo
+          ? SEED_KNOWLEDGE_DOCS.length
+          : 0
+      );
 
       // Strict Cache-First: serve cachedPlaybooks from Firestore with ZERO LLM calls on reload
       if (
@@ -140,6 +177,8 @@ export default function DashboardPage() {
           activeWorkspace.memoryBankId,
           false
         );
+      } else if (activeWorkspace.isDemo) {
+        setPlaybooks(DEFAULT_DEMO_PLAYBOOKS);
       } else {
         setPlaybooks([]);
         setPlaybooksUpdatedAt(null);

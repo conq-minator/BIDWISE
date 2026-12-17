@@ -27,16 +27,40 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    name: "BidWise",
-    applicationCategory: "BusinessApplication",
-    operatingSystem: "Web",
-    description:
-      "Persistent-Memory B2B Proposal & RFP Intelligence Agent powered by Hindsight, Groq, and Firebase.",
-    url: "/",
-  };
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      name: "BidWise",
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description:
+        "Persistent-Memory B2B Proposal & RFP Intelligence Agent powered by Hindsight, Groq, and Firebase.",
+      url: "https://bidwise-drab.vercel.app/",
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "What problem does BidWise solve?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "According to Loopio's RFP Benchmarks, 79% of RFP teams use generative AI yet win rates dropped to 39% because generic LLMs are stateless and forget why past bids lost. BidWise uses Hindsight Dual-Bank Memory to qualify RFPs, counter competitors, catch strategic deviations, and learn from every deal outcome.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How do I test BidWise right now?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Open https://bidwise-drab.vercel.app/ directly (auto-loads Booz Allen Hamilton ORG-BAH-2026 with 40 real deals from USAspending.gov and Maven CRM), run Demo RFP A on /rfp/new, and toggle Stateless LLM vs. Hindsight Memory in Proposal Studio.",
+          },
+        },
+      ],
+    },
+  ];
 
   return (
     <html lang="en">
