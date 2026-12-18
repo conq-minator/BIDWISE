@@ -3,40 +3,120 @@ import type { PlaybookCard, RecalledMemoryItem } from "@/types/bidsight";
 
 const HINDSIGHT_API_URL =
   process.env.HINDSIGHT_API_URL || "https://api.hindsight.ai";
-const HINDSIGHT_API_KEY = process.env.HINDSIGHT_API_KEY || "";
 
-let cachedClient: HindsightClient | null = null;
+function getConfiguredKeys(): string[] {
+  const candidates = [
+    process.env.HINDSIGHT_API_KEY || "",
+    process.env.HINDSIGHT_API_2 || "",
+  ];
+  return candidates.filter((k) => Boolean(k && !k.includes("your_")));
+}
+
+let activeKeyIndex = 0;
+const clientCache = new Map<string, HindsightClient>();
 
 export function isHindsightConfigured(): boolean {
-  return Boolean(HINDSIGHT_API_KEY && !HINDSIGHT_API_KEY.includes("your_"));
+  return getConfiguredKeys().length > 0;
+}
+
+function getClientForKey(apiKey: string): HindsightClient {
+  let client = clientCache.get(apiKey);
+  if (!client) {
+    client = new HindsightClient({
+      baseUrl: HINDSIGHT_API_URL,
+      apiKey,
+    });
+    clientCache.set(apiKey, client);
+  }
+  return client;
 }
 
 export function getHindsightClient(): HindsightClient {
-  if (!isHindsightConfigured()) {
+  const keys = getConfiguredKeys();
+  if (keys.length === 0) {
     throw new Error(
       "HINDSIGHT_API_KEY is not configured. Set it in .env.local to connect to Hindsight Cloud."
     );
   }
-  if (!cachedClient) {
-    cachedClient = new HindsightClient({
-      baseUrl: HINDSIGHT_API_URL,
-      apiKey: HINDSIGHT_API_KEY,
-    });
+  const idx = activeKeyIndex < keys.length ? activeKeyIndex : 0;
+  return getClientForKey(keys[idx]);
+}
+
+function isKeyFailoverError(errOrMessage: unknown): boolean {
+  const msg =
+    errOrMessage instanceof Error
+      ? errOrMessage.message
+      : String(errOrMessage || "");
+  return /insufficient credits|scoped to the inference api|rate limit|quota|401|402|403|429/i.test(
+    msg
+  );
+}
+
+async function withHindsightClient<T>(
+  fn: (client: HindsightClient) => Promise<T>
+): Promise<T> {
+  const keys = getConfiguredKeys();
+  if (keys.length === 0) {
+    throw new Error(
+      "HINDSIGHT_API_KEY is not configured. Set it in .env.local to connect to Hindsight Cloud."
+    );
   }
-  return cachedClient;
+
+  const startIdx = activeKeyIndex < keys.length ? activeKeyIndex : 0;
+  let lastError: unknown;
+
+  for (let offset = 0; offset < keys.length; offset++) {
+    const idx = (startIdx + offset) % keys.length;
+    try {
+      const result = await fn(getClientForKey(keys[idx]));
+      activeKeyIndex = idx;
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (!isKeyFailoverError(err) || offset === keys.length - 1) {
+        throw err;
+      }
+      // Automatically fail over to HINDSIGHT_API_2 on quota/credit/scope errors
+    }
+  }
+
+  throw lastError;
 }
 
 async function hindsightFetch(path: string, init?: RequestInit) {
-  if (!isHindsightConfigured()) {
+  const keys = getConfiguredKeys();
+  if (keys.length === 0) {
     throw new Error("HINDSIGHT_API_KEY is not configured.");
   }
+
   const url = `${HINDSIGHT_API_URL.replace(/\/$/, "")}${path}`;
-  const headers = new Headers(init?.headers);
-  headers.set("Authorization", `Bearer ${HINDSIGHT_API_KEY}`);
-  if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
+  const startIdx = activeKeyIndex < keys.length ? activeKeyIndex : 0;
+  let lastRes: Response | null = null;
+
+  for (let offset = 0; offset < keys.length; offset++) {
+    const idx = (startIdx + offset) % keys.length;
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${keys[idx]}`);
+    if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const res = await fetch(url, { ...init, headers });
+    lastRes = res;
+
+    if (res.ok || offset === keys.length - 1) {
+      if (res.ok) activeKeyIndex = idx;
+      return res;
+    }
+
+    if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429) {
+      continue;
+    }
+
+    return res;
   }
-  return fetch(url, { ...init, headers });
+
+  return lastRes!;
 }
 
 export async function checkHindsightHealth() {
@@ -50,9 +130,7 @@ export async function checkHindsightHealth() {
     };
   }
   try {
-    const client = getHindsightClient();
-    const version = await client.getVersion();
-    // Probe an authenticated Memory Bank endpoint so wrong-scope or zero-credit keys are caught
+    const version = await withHindsightClient((c) => c.getVersion());
     const probeRes = await hindsightFetch("/v1/default/banks?limit=1");
     if (!probeRes.ok) {
       const detail = await probeRes.text().catch(() => `HTTP ${probeRes.status}`);
@@ -71,6 +149,8 @@ export async function checkHindsightHealth() {
       version: version.api_version,
       observationsEnabled: Boolean(version.features?.observations),
       mcpEnabled: Boolean(version.features?.mcp),
+      activeKeySlot: activeKeyIndex + 1,
+      fallbackConfigured: getConfiguredKeys().length > 1,
       error: null as string | null,
     };
   } catch (err) {
@@ -90,8 +170,6 @@ export async function ensureWorkspaceBanks(params: {
   companyName: string;
   background: string;
 }) {
-  const client = getHindsightClient();
-
   // 1. Provision Knowledge Bank via REST API (idempotent)
   let kbStatus: "ready" | "fallback_memory_bank" = "ready";
   try {
@@ -104,42 +182,49 @@ export async function ensureWorkspaceBanks(params: {
       }),
     });
     if (!kbRes.ok && kbRes.status !== 409) {
-      // Fallback: create as a dedicated verbatim bank if REST KB endpoint is unavailable
       kbStatus = "fallback_memory_bank";
-      await client.createBank(params.knowledgeBankId, {
-        name: `${params.companyName} Knowledge Bank`,
-        retainExtractionMode: "verbatim",
-        enableObservations: false,
-        reflectMission:
-          "Authoritative repository of approved proposals, SLAs, architectures, and case studies.",
-      });
+      await withHindsightClient((c) =>
+        c.createBank(params.knowledgeBankId, {
+          name: `${params.companyName} Knowledge Bank`,
+          retainExtractionMode: "verbatim",
+          enableObservations: false,
+          reflectMission:
+            "Authoritative repository of approved proposals, SLAs, architectures, and case studies.",
+        })
+      );
     }
   } catch {
     kbStatus = "fallback_memory_bank";
-    await client.createBank(params.knowledgeBankId, {
-      name: `${params.companyName} Knowledge Bank`,
-      retainExtractionMode: "verbatim",
-      enableObservations: false,
-    });
+    await withHindsightClient((c) =>
+      c.createBank(params.knowledgeBankId, {
+        name: `${params.companyName} Knowledge Bank`,
+        retainExtractionMode: "verbatim",
+        enableObservations: false,
+      })
+    );
   }
 
   // 2. Provision Memory Bank and link Knowledge Bank
-  await client.createBank(params.memoryBankId, {
-    name: `${params.companyName} — Deal Intelligence`,
-    reflectMission: `${params.background} Synthesize win/loss patterns, competitor tactics, pricing structures, and client preferences strictly from logged deal evidence.`,
-    retainMission:
-      "Extract deal outcomes (WON/LOST), industry, deal value, competitors, pricing models, compliance requirements, and explicit client feedback.",
-    enableObservations: true,
-    observationsMission:
-      "Consolidate recurring win/loss drivers, competitor gaps, and industry-specific proposal guardrails with exact evidence counts.",
-  });
+  await withHindsightClient((c) =>
+    c.createBank(params.memoryBankId, {
+      name: `${params.companyName} — Deal Intelligence`,
+      reflectMission: `${params.background} Synthesize win/loss patterns, competitor tactics, pricing structures, and client preferences strictly from logged deal evidence.`,
+      retainMission:
+        "Extract deal outcomes (WON/LOST), industry, deal value, competitors, pricing models, compliance requirements, and explicit client feedback.",
+      enableObservations: true,
+      observationsMission:
+        "Consolidate recurring win/loss drivers, competitor gaps, and industry-specific proposal guardrails with exact evidence counts.",
+    })
+  );
 
   try {
-    await client.updateBankConfig(params.memoryBankId, {
-      enableObservations: true,
-      enableAutoConsolidation: true,
-      knowledgeBanks: [params.knowledgeBankId],
-    });
+    await withHindsightClient((c) =>
+      c.updateBankConfig(params.memoryBankId, {
+        enableObservations: true,
+        enableAutoConsolidation: true,
+        knowledgeBanks: [params.knowledgeBankId],
+      })
+    );
   } catch {
     // Some server configurations restrict knowledgeBanks linking; retain/recall still work
   }
@@ -159,15 +244,16 @@ export async function retainDealMemory(
     async?: boolean;
   }
 ) {
-  const client = getHindsightClient();
-  return client.retain(memoryBankId, params.content, {
-    timestamp: params.timestamp,
-    context: params.context,
-    tags: params.tags,
-    metadata: params.metadata,
-    documentId: params.documentId,
-    async: params.async ?? false,
-  });
+  return withHindsightClient((c) =>
+    c.retain(memoryBankId, params.content, {
+      timestamp: params.timestamp,
+      context: params.context,
+      tags: params.tags,
+      metadata: params.metadata,
+      documentId: params.documentId,
+      async: params.async ?? false,
+    })
+  );
 }
 
 export async function retainBatchMemories(
@@ -181,12 +267,13 @@ export async function retainBatchMemories(
   }>,
   options?: { documentId?: string; documentTags?: string[]; async?: boolean }
 ) {
-  const client = getHindsightClient();
-  return client.retainBatch(memoryBankId, items, {
-    documentId: options?.documentId,
-    documentTags: options?.documentTags,
-    async: options?.async ?? true,
-  });
+  return withHindsightClient((c) =>
+    c.retainBatch(memoryBankId, items, {
+      documentId: options?.documentId,
+      documentTags: options?.documentTags,
+      async: options?.async ?? true,
+    })
+  );
 }
 
 export async function ingestDocumentToKnowledgeBank(
@@ -198,8 +285,6 @@ export async function ingestDocumentToKnowledgeBank(
     tags?: string[];
   }
 ): Promise<{ status: "ready" | "pending" | "failed"; mode: string }> {
-  // Use official Hindsight Knowledge Bank /ingest endpoint (sync so it is immediately searchable)
-  // Note: /ingest routes by filename extension, so plain text must use .md/.txt
   const textFilename = /\.(md|txt)$/i.test(params.filename)
     ? params.filename
     : `${params.filename}.md`;
@@ -229,23 +314,23 @@ export async function ingestDocumentToKnowledgeBank(
     // Fall through to verbatim bank storage
   }
 
-  // Authoritative fallback: store chunked passages verbatim in the dedicated kb-* bank
-  const client = getHindsightClient();
   const chunks = chunkText(params.text, 1800);
-  await client.retainBatch(
-    knowledgeBankId,
-    chunks.map((chunk, idx) => ({
-      content: `[Source Document: ${params.filename} | Section ${idx + 1}]\n${chunk}`,
-      context: `Approved proposal passage from ${params.filename}`,
-      tags: params.tags,
-      metadata: {
-        ...(params.metadata || {}),
-        source_type: "approved_proposal",
-        doc_id: params.filename,
-        section: `Section ${idx + 1}`,
-      },
-    })),
-    { documentId: params.filename, documentTags: params.tags, async: true }
+  await withHindsightClient((c) =>
+    c.retainBatch(
+      knowledgeBankId,
+      chunks.map((chunk, idx) => ({
+        content: `[Source Document: ${params.filename} | Section ${idx + 1}]\n${chunk}`,
+        context: `Approved proposal passage from ${params.filename}`,
+        tags: params.tags,
+        metadata: {
+          ...(params.metadata || {}),
+          source_type: "approved_proposal",
+          doc_id: params.filename,
+          section: `Section ${idx + 1}`,
+        },
+      })),
+      { async: false }
+    )
   );
 
   return { status: "ready", mode: "verbatim_bank" };
@@ -256,7 +341,6 @@ export async function searchKnowledgeBank(
   query: string,
   limit = 6
 ): Promise<Array<{ source_doc: string; excerpt: string; relevance_score: number; freshness_tier?: string }>> {
-  // Try Knowledge Bank REST search first
   try {
     const res = await hindsightFetch(
       `/v1/default/knowledge-banks/${encodeURIComponent(knowledgeBankId)}/search`,
@@ -296,11 +380,12 @@ export async function searchKnowledgeBank(
   }
 
   try {
-    const client = getHindsightClient();
-    const res = await client.recall(knowledgeBankId, query, {
-      budget: "mid",
-      maxTokens: 2048,
-    });
+    const res = await withHindsightClient((c) =>
+      c.recall(knowledgeBankId, query, {
+        budget: "mid",
+        maxTokens: 2048,
+      })
+    );
     return (res.results || []).slice(0, limit).map((item) => ({
       source_doc:
         (item.metadata?.doc_id as string) ||
@@ -325,15 +410,16 @@ export async function recallMemories(
     maxTokens?: number;
   }
 ): Promise<RecalledMemoryItem[]> {
-  const client = getHindsightClient();
-  const response = await client.recall(memoryBankId, query, {
-    types: options?.types,
-    budget: options?.budget ?? "mid",
-    tags: options?.tags,
-    maxTokens: options?.maxTokens ?? 4096,
-    includeEntities: true,
-    includeSourceFacts: true,
-  });
+  const response = await withHindsightClient((c) =>
+    c.recall(memoryBankId, query, {
+      types: options?.types,
+      budget: options?.budget ?? "mid",
+      tags: options?.tags,
+      maxTokens: options?.maxTokens ?? 4096,
+      includeEntities: true,
+      includeSourceFacts: true,
+    })
+  );
 
   return (response.results || []).map((r, idx) => ({
     id: r.id || `mem-${idx}`,
@@ -355,37 +441,39 @@ export async function reflectOnBank(
     tags?: string[];
   }
 ) {
-  const client = getHindsightClient();
-  return client.reflect(memoryBankId, query, {
-    context: options?.context,
-    budget: options?.budget ?? "mid",
-    tags: options?.tags,
-    includeFacts: true,
-  });
+  return withHindsightClient((c) =>
+    c.reflect(memoryBankId, query, {
+      context: options?.context,
+      budget: options?.budget ?? "mid",
+      tags: options?.tags,
+      includeFacts: true,
+    })
+  );
 }
 
 export async function ensureAndRefreshMentalModels(
   memoryBankId: string,
   models: Array<{ id: string; name: string; sourceQuery: string; tags?: string[] }>
 ) {
-  const client = getHindsightClient();
-  const existing = await client
-    .listMentalModels(memoryBankId, { detail: "metadata" })
-    .catch(() => ({ items: [] }));
+  const existing = await withHindsightClient((c) =>
+    c.listMentalModels(memoryBankId, { detail: "metadata" })
+  ).catch(() => ({ items: [] }));
 
   const existingIds = new Set((existing.items || []).map((m) => m.id));
 
   for (const m of models) {
     if (!existingIds.has(m.id)) {
-      await client
-        .createMentalModel(memoryBankId, m.name, m.sourceQuery, {
+      await withHindsightClient((c) =>
+        c.createMentalModel(memoryBankId, m.name, m.sourceQuery, {
           id: m.id,
           tags: m.tags,
           trigger: { refreshAfterConsolidation: true },
         })
-        .catch(() => null);
+      ).catch(() => null);
     } else {
-      await client.refreshMentalModel(memoryBankId, m.id).catch(() => null);
+      await withHindsightClient((c) =>
+        c.refreshMentalModel(memoryBankId, m.id)
+      ).catch(() => null);
     }
   }
 }
@@ -393,14 +481,15 @@ export async function ensureAndRefreshMentalModels(
 export async function fetchPlaybookCards(
   memoryBankId: string
 ): Promise<PlaybookCard[]> {
-  const client = getHindsightClient();
   const cards: PlaybookCard[] = [];
 
   try {
-    const list = await client.listMentalModels(memoryBankId, {
-      detail: "content",
-      limit: 10,
-    });
+    const list = await withHindsightClient((c) =>
+      c.listMentalModels(memoryBankId, {
+        detail: "content",
+        limit: 10,
+      })
+    );
     for (const item of list.items || []) {
       if (item.content) {
         cards.push({
@@ -425,10 +514,12 @@ export async function fetchPlaybookCards(
 
   if (cards.length === 0) {
     try {
-      const reflection = await client.reflect(
-        memoryBankId,
-        "Summarize the top 3 concrete, evidence-backed winning proposal patterns and loss drivers across industries and competitors.",
-        { budget: "low", includeFacts: true }
+      const reflection = await withHindsightClient((c) =>
+        c.reflect(
+          memoryBankId,
+          "Summarize the top 3 concrete, evidence-backed winning proposal patterns and loss drivers across industries and competitors.",
+          { budget: "low", includeFacts: true }
+        )
       );
       if (reflection.text) {
         cards.push({
