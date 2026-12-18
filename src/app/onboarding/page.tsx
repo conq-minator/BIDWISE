@@ -210,6 +210,9 @@ export default function OnboardingPage() {
         for (const docRec of (json.docs || []) as IngestedDocRecord[]) {
           await saveIngestedDoc(docRec);
         }
+        if (Array.isArray(json.derivedDeals) && json.derivedDeals.length > 0) {
+          await saveDealsBatch(json.derivedDeals as DealRecord[]);
+        }
         await invalidateWorkspacePlaybooks(activeWorkspace.id);
         setIngestStats(json);
         if (json.hindsightError) {

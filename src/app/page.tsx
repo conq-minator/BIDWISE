@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/table";
 import type {
   DealRecord,
+  IngestedDocRecord,
   OwnerStats,
   PlaybookCard,
   RfpRecord,
@@ -98,6 +99,7 @@ export default function DashboardPage() {
 
   const [deals, setDeals] = useState<DealRecord[]>(BAH_SEED_DEALS);
   const [rfps, setRfps] = useState<RfpRecord[]>([]);
+  const [docs, setDocs] = useState<IngestedDocRecord[]>([]);
   const [docsCount, setDocsCount] = useState(SEED_KNOWLEDGE_DOCS.length);
   const [playbooks, setPlaybooks] = useState<PlaybookCard[]>(DEFAULT_DEMO_PLAYBOOKS);
   const [playbooksUpdatedAt, setPlaybooksUpdatedAt] = useState<string | null>(
@@ -143,6 +145,7 @@ export default function DashboardPage() {
     if (!activeWorkspace.isDemo) {
       setDeals([]);
       setRfps([]);
+      setDocs([]);
       setDocsCount(0);
       setPlaybooks([]);
     }
@@ -162,6 +165,7 @@ export default function DashboardPage() {
           : [];
       setDeals(effectiveDeals);
       setRfps(rfpList);
+      setDocs(docList);
       setDocsCount(
         docList.length > 0
           ? docList.length
@@ -639,6 +643,59 @@ export default function DashboardPage() {
           </Card>
         )}
       </div>
+
+      {/* Uploaded Knowledge Bank Documents */}
+      {docs.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <FileText className="h-4 w-4 text-zinc-600" />
+              Knowledge Bank Documents ({docs.length})
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Approved proposals & reference files stored in Firestore and Hindsight Knowledge Bank
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="text-xs">Document</TableHead>
+                  <TableHead className="text-xs">Client</TableHead>
+                  <TableHead className="text-xs">Industry</TableHead>
+                  <TableHead className="text-xs">Type</TableHead>
+                  <TableHead className="text-xs">Freshness</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {docs.map((docItem) => (
+                  <TableRow key={docItem.id}>
+                    <TableCell className="text-xs font-medium text-zinc-900">
+                      {docItem.filename}
+                    </TableCell>
+                    <TableCell className="text-xs text-zinc-600">
+                      {docItem.clientName || "—"}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <Badge variant="outline" className="text-[10px]">
+                        {docItem.industry || "General"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-zinc-600">
+                      {docItem.docType}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      <Badge variant="secondary" className="text-[10px]">
+                        {docItem.freshnessTier}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Recent Qualified RFPs */}
       {rfps.length > 0 && (

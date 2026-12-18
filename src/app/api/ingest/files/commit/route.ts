@@ -6,7 +6,7 @@ import {
   isHindsightConfigured,
 } from "@/lib/hindsight";
 import { computeFreshnessTier } from "@/lib/pii";
-import type { IngestedDocRecord } from "@/types/bidsight";
+import type { DealRecord, IngestedDocRecord } from "@/types/bidsight";
 
 const commitSchema = z.object({
   workspaceId: z.string(),
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
     let pendingCount = 0;
     let failedCount = 0;
     const docs: IngestedDocRecord[] = [];
+    const derivedDeals: DealRecord[] = [];
 
     const validItems = parsed.items.filter(
       (i) => !i.isScannedPdf && i.text.trim().length > 0
@@ -87,6 +88,33 @@ export async function POST(req: NextRequest) {
         status,
         createdAt: new Date().toISOString(),
       });
+
+      if (/proposal/i.test(item.docType)) {
+        const outcome: "WON" | "LOST" = /losing|lost/i.test(item.docType)
+          ? "LOST"
+          : "WON";
+        derivedDeals.push({
+          id: `doc-deal-${crypto.randomUUID()}`,
+          workspaceId: parsed.workspaceId,
+          dealTitle: item.filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "),
+          clientName: item.clientName || "Client",
+          clientDomain: null,
+          industry: item.industry || "Enterprise SaaS",
+          dealValue: 150000,
+          outcome,
+          winningCompetitor: null,
+          primaryReasons: [item.docType],
+          pricingModel: "Uploaded Proposal",
+          summary: item.summary,
+          dealOwner: "Proposal Upload",
+          leadEngineer: "Solutions Architect",
+          source: `Uploaded Proposal (${item.filename})`,
+          closedAt: !Number.isNaN(Date.parse(item.effectiveDate))
+            ? new Date(item.effectiveDate).toISOString()
+            : new Date().toISOString(),
+          isSeed: false,
+        });
+      }
     }
 
     let hindsightRetained = false;
@@ -125,6 +153,7 @@ export async function POST(req: NextRequest) {
       hindsightRetained,
       hindsightError,
       docs,
+      derivedDeals,
     });
   } catch (err) {
     return NextResponse.json(

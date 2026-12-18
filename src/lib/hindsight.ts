@@ -52,6 +52,19 @@ export async function checkHindsightHealth() {
   try {
     const client = getHindsightClient();
     const version = await client.getVersion();
+    // Probe an authenticated Memory Bank endpoint so wrong-scope or zero-credit keys are caught
+    const probeRes = await hindsightFetch("/v1/default/banks?limit=1");
+    if (!probeRes.ok) {
+      const detail = await probeRes.text().catch(() => `HTTP ${probeRes.status}`);
+      return {
+        ok: false,
+        configured: true,
+        version: version.api_version,
+        observationsEnabled: Boolean(version.features?.observations),
+        mcpEnabled: Boolean(version.features?.mcp),
+        error: detail,
+      };
+    }
     return {
       ok: true,
       configured: true,
