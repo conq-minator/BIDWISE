@@ -119,6 +119,7 @@ export interface WorkspaceRecord {
   isDemo: boolean;
   cachedPlaybooks: PlaybookCard[];
   playbooksUpdatedAt: string | null;
+  dataUpdatedAt?: string | null;
   createdAt: string;
 }
 

@@ -6,7 +6,7 @@ import {
   searchKnowledgeBank,
   isHindsightConfigured,
 } from "@/lib/hindsight";
-import { generateStructured, isGroqConfigured } from "@/lib/groq";
+import { generateStructured, isLlmConfigured } from "@/lib/groq";
 import type { RecalledMemoryItem } from "@/types/bidsight";
 
 const generateInputSchema = z.object({
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { mode, rfp, workspace } = generateInputSchema.parse(body);
 
-    if (!isGroqConfigured()) {
+    if (!isLlmConfigured()) {
       return NextResponse.json(
         { ok: false, error: "GROQ_API_KEY is not configured." },
         { status: 500 }

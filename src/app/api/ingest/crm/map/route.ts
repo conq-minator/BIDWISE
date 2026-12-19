@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { parseTabularFile } from "@/lib/parsers";
-import { generateStructured, isGroqConfigured } from "@/lib/groq";
+import { generateStructured, isLlmConfigured } from "@/lib/groq";
 
 const mappingSchema = z.object({
   dealTitle: z.string().nullable(),
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
         headers.find((h) => /close|date|created/i.test(h)) || null,
     };
 
-    if (isGroqConfigured()) {
+    if (isLlmConfigured()) {
       try {
         mapping = await generateStructured({
           schema: mappingSchema,

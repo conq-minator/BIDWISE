@@ -317,6 +317,7 @@ export async function invalidateWorkspacePlaybooks(
   await updateDoc(doc(db, COL.workspaces, workspaceId), {
     cachedPlaybooks: [],
     playbooksUpdatedAt: null,
+    dataUpdatedAt: new Date().toISOString(),
   }).catch(() => null);
 }
 

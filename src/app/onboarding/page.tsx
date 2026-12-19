@@ -26,7 +26,12 @@ import {
   saveDealsBatch,
   saveDebrief,
   invalidateWorkspacePlaybooks,
+  listDeals,
+  listIngestedDocs,
+  listRfps,
+  listWorkspaceDrafts,
 } from "@/lib/firestore-service";
+import { autoBootstrapOrUpdateProposal } from "@/lib/auto-proposal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -97,6 +102,7 @@ export default function OnboardingPage() {
   const [redactPii, setRedactPii] = useState(true);
   const [previews, setPreviews] = useState<FilePreviewItem[]>([]);
   const [previewingFiles, setPreviewingFiles] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [committingFiles, setCommittingFiles] = useState(false);
   const [ingestStats, setIngestStats] = useState<{
     ready_count: number;
@@ -109,6 +115,7 @@ export default function OnboardingPage() {
   const [crmRows, setCrmRows] = useState<Array<Record<string, string>>>([]);
   const [crmMapping, setCrmMapping] = useState<Record<string, string | null>>({});
   const [mappingCrm, setMappingCrm] = useState(false);
+  const [draggingCrm, setDraggingCrm] = useState(false);
   const [committingCrm, setCommittingCrm] = useState(false);
   const [crmCommitted, setCrmCommitted] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -167,14 +174,14 @@ export default function OnboardingPage() {
     }
   };
 
-  const handleFileDrop = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const processFiles = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
     setPreviewingFiles(true);
     setIngestStats(null);
     const form = new FormData();
     form.append("redactPii", String(redactPii));
-    for (const f of Array.from(files)) {
+    for (const f of fileArray) {
       form.append("files", f);
     }
     try {
@@ -191,6 +198,13 @@ export default function OnboardingPage() {
       }
     } finally {
       setPreviewingFiles(false);
+    }
+  };
+
+  const handleFileDrop = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      await processFiles(e.target.files);
+      e.target.value = "";
     }
   };
 
@@ -239,9 +253,7 @@ export default function OnboardingPage() {
     }
   };
 
-  const handleCrmUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processCrmFile = async (file: File) => {
     setMappingCrm(true);
     const form = new FormData();
     form.append("file", file);
@@ -263,6 +275,13 @@ export default function OnboardingPage() {
     } finally {
       setMappingCrm(false);
     }
+  };
+
+  const handleCrmUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processCrmFile(file);
+    e.target.value = "";
   };
 
   const handleCommitCrm = async (): Promise<boolean> => {
@@ -380,13 +399,41 @@ export default function OnboardingPage() {
   const handleFinishOnboarding = async () => {
     setFinishing(true);
     try {
+      let didUploadNew = Boolean(ingestStats) || crmCommitted;
       if (crmRows.length > 0 && !crmCommitted) {
-        await handleCommitCrm();
+        const ok = await handleCommitCrm();
+        if (ok) didUploadNew = true;
       }
       if (rawNotes.trim().length >= 10) {
-        await handleImportNotes();
+        const ok = await handleImportNotes();
+        if (ok) didUploadNew = true;
       }
       if (activeWorkspace) {
+        try {
+          const [dealsList, docsList, rfpList, draftList] = await Promise.all([
+            listDeals(activeWorkspace.id),
+            listIngestedDocs(activeWorkspace.id),
+            listRfps(activeWorkspace.id),
+            listWorkspaceDrafts(activeWorkspace.id),
+          ]);
+          if (dealsList.length > 0 || docsList.length > 0) {
+            const res = await autoBootstrapOrUpdateProposal({
+              workspace: activeWorkspace,
+              deals: dealsList,
+              docs: docsList,
+              existingRfps: rfpList,
+              existingDrafts: draftList,
+              forceUpdate: didUploadNew,
+            });
+            if (res?.action === "created") {
+              toast.success("Auto-created initial RFP & Hindsight Proposal in Proposal Studio");
+            } else if (res?.action === "updated") {
+              toast.success("Updated Proposal Studio draft with newly uploaded company data");
+            }
+          }
+        } catch (err) {
+          console.warn("Auto proposal bootstrap skipped:", err);
+        }
         await refreshWorkspaces(activeWorkspace.id);
       }
       router.push("/");
@@ -610,7 +657,31 @@ export default function OnboardingPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-zinc-300 bg-zinc-50 p-8 text-center hover:bg-zinc-100">
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraggingFiles(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraggingFiles(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraggingFiles(false);
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                  void processFiles(e.dataTransfer.files);
+                }
+              }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+                draggingFiles
+                  ? "border-emerald-500 bg-emerald-50/70"
+                  : "border-zinc-300 bg-zinc-50 hover:bg-zinc-100"
+              }`}
+            >
               <Upload className="mb-2 h-6 w-6 text-zinc-400" />
               <span className="text-sm font-medium text-zinc-800">
                 {previewingFiles
@@ -785,7 +856,32 @@ export default function OnboardingPage() {
               </TabsList>
 
               <TabsContent value="crm" className="space-y-4">
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-zinc-300 bg-zinc-50 p-6 text-xs text-zinc-700 hover:bg-zinc-100">
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraggingCrm(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraggingCrm(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraggingCrm(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) {
+                      void processCrmFile(file);
+                    }
+                  }}
+                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed p-6 text-xs text-zinc-700 transition-colors ${
+                    draggingCrm
+                      ? "border-emerald-500 bg-emerald-50/70"
+                      : "border-zinc-300 bg-zinc-50 hover:bg-zinc-100"
+                  }`}
+                >
                   <FileSpreadsheet className="h-4 w-4" />
                   <span>
                     {mappingCrm
@@ -880,7 +976,7 @@ export default function OnboardingPage() {
             <div className="mt-6 flex justify-end border-t border-zinc-200 pt-4">
               <Button onClick={handleFinishOnboarding} disabled={finishing}>
                 {finishing
-                  ? "Saving & Syncing..."
+                  ? "Building Proposal & Syncing..."
                   : "Finish & Open Intelligence Overview"}
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </Button>

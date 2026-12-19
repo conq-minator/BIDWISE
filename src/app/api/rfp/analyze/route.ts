@@ -8,7 +8,7 @@ import {
 import {
   generateStructured,
   researchCompanyWithGroq,
-  isGroqConfigured,
+  isLlmConfigured,
 } from "@/lib/groq";
 import type { RecalledMemoryItem } from "@/types/bidsight";
 
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     // 1. Parse RFP requirements using fast model (qwen/qwen3-32b)
     let parsedRequirements: z.infer<typeof parsedRequirementsSchema>["requirements"] =
       [];
-    if (isGroqConfigured()) {
+    if (isLlmConfigured()) {
       const reqRes = await generateStructured({
         schema: parsedRequirementsSchema,
         model: "fast",
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!isGroqConfigured()) {
+    if (!isLlmConfigured()) {
       return NextResponse.json(
         { ok: false, error: "GROQ_API_KEY is not configured." },
         { status: 500 }

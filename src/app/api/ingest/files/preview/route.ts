@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { parseUploadedFile } from "@/lib/parsers";
 import { scanAndRedactPii, computeFreshnessTier } from "@/lib/pii";
-import { generateStructured, isGroqConfigured } from "@/lib/groq";
+import { generateStructured, isLlmConfigured } from "@/lib/groq";
 
 const classificationSchema = z.object({
   clientName: z.string(),
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
           summary: piiResult.redactedText.slice(0, 220),
         };
 
-        if (!doc.isScannedPdf && piiResult.redactedText.length > 50 && isGroqConfigured()) {
+        if (!doc.isScannedPdf && piiResult.redactedText.length > 50 && isLlmConfigured()) {
           try {
             meta = await generateStructured({
               schema: classificationSchema,

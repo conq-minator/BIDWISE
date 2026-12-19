@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { recallMemories, isHindsightConfigured } from "@/lib/hindsight";
-import { generateStructured, isGroqConfigured } from "@/lib/groq";
+import { generateStructured, isLlmConfigured } from "@/lib/groq";
 
 const checkSchema = z.object({
   memoryBankId: z.string(),
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
         ).catch(() => [])
       : [];
 
-    if (!isGroqConfigured()) {
+    if (!isLlmConfigured()) {
       return NextResponse.json({ ok: true, alerts: [] });
     }
 

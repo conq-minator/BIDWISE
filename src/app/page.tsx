@@ -32,9 +32,11 @@ import {
   listDeals,
   listRfps,
   listIngestedDocs,
+  listWorkspaceDrafts,
   reseedWorkspaceDeals,
   updateWorkspacePlaybooks,
 } from "@/lib/firestore-service";
+import { autoBootstrapOrUpdateProposal } from "@/lib/auto-proposal";
 import { BAH_SEED_DEALS, SEED_KNOWLEDGE_DOCS } from "@/lib/seed-data";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -110,6 +112,7 @@ export default function DashboardPage() {
   const [seeding, setSeeding] = useState(false);
 
   const inflightPlaybookRef = useRef<string | null>(null);
+  const inflightAutoRfpRef = useRef<string | null>(null);
 
   const refreshPlaybooksFromHindsight = useCallback(
     async (wsId: string, memoryBankId: string, showToast = false) => {
@@ -192,6 +195,30 @@ export default function DashboardPage() {
       } else {
         setPlaybooks([]);
         setPlaybooksUpdatedAt(null);
+      }
+
+      // Auto-create initial RFP & Proposal Studio draft if org has uploaded data but 0 RFPs yet
+      if (
+        !activeWorkspace.isDemo &&
+        rfpList.length === 0 &&
+        (dealList.length > 0 || docList.length > 0) &&
+        inflightAutoRfpRef.current !== activeWorkspace.id
+      ) {
+        inflightAutoRfpRef.current = activeWorkspace.id;
+        autoBootstrapOrUpdateProposal({
+          workspace: activeWorkspace,
+          deals: dealList,
+          docs: docList,
+          existingRfps: rfpList,
+          existingDrafts: await listWorkspaceDrafts(activeWorkspace.id),
+        })
+          .then((res) => {
+            if (res?.rfp) {
+              setRfps([res.rfp]);
+              toast.success("Auto-generated initial RFP Match Score & Proposal Studio draft");
+            }
+          })
+          .catch(() => null);
       }
     } finally {
       setLoading(false);

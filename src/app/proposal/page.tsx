@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,12 +10,17 @@ import {
   FileText,
   Clock,
   User,
+  Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
 import {
   listRfps,
   listWorkspaceDrafts,
+  listDeals,
+  listIngestedDocs,
 } from "@/lib/firestore-service";
+import { autoBootstrapOrUpdateProposal } from "@/lib/auto-proposal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -46,6 +51,8 @@ export default function ProposalHubPage() {
   const [rfps, setRfps] = useState<RfpRecord[]>([]);
   const [drafts, setDrafts] = useState<DraftRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [autoSyncing, setAutoSyncing] = useState(false);
+  const autoSyncKeyRef = useRef<string | null>(null);
 
   const loadHub = useCallback(async () => {
     if (!activeWorkspaceId) {
@@ -60,10 +67,59 @@ export default function ProposalHubPage() {
       ]);
       setRfps(rfpList);
       setDrafts(draftList);
+
+      const syncKey = `${activeWorkspaceId}:${activeWorkspace?.dataUpdatedAt || "none"}:${rfpList.length}:${draftList.length}`;
+      const latestHindsight = draftList.find((d) => d.mode === "hindsight");
+      const isStale = Boolean(
+        activeWorkspace?.dataUpdatedAt &&
+          latestHindsight?.updatedAt &&
+          activeWorkspace.dataUpdatedAt > latestHindsight.updatedAt
+      );
+      const needsAutoProposal =
+        activeWorkspace &&
+        !activeWorkspace.isDemo &&
+        (rfpList.length === 0 || !latestHindsight || isStale);
+
+      if (needsAutoProposal && autoSyncKeyRef.current !== syncKey) {
+        autoSyncKeyRef.current = syncKey;
+        const [dealsList, docsList] = await Promise.all([
+          listDeals(activeWorkspaceId),
+          listIngestedDocs(activeWorkspaceId),
+        ]);
+        if (dealsList.length > 0 || docsList.length > 0) {
+          setAutoSyncing(true);
+          try {
+            const synced = await autoBootstrapOrUpdateProposal({
+              workspace: activeWorkspace,
+              deals: dealsList,
+              docs: docsList,
+              existingRfps: rfpList,
+              existingDrafts: draftList,
+            });
+            if (synced) {
+              const [updatedRfps, updatedDrafts] = await Promise.all([
+                listRfps(activeWorkspaceId),
+                listWorkspaceDrafts(activeWorkspaceId),
+              ]);
+              setRfps(updatedRfps);
+              setDrafts(updatedDrafts);
+              toast.success(
+                synced.action === "created"
+                  ? "Auto-created Hindsight Proposal from your uploaded company data"
+                  : "Auto-updated Proposal Studio with your latest company data"
+              );
+            }
+          } catch (err) {
+            console.warn("Auto proposal sync failed:", err);
+          } finally {
+            setAutoSyncing(false);
+          }
+        }
+      }
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, activeWorkspace]);
 
   useEffect(() => {
     loadHub();
@@ -103,7 +159,18 @@ export default function ProposalHubPage() {
         </div>
       </div>
 
-      {!loading && rfps.length === 0 ? (
+      {autoSyncing && (
+        <Card className="border-emerald-200 bg-emerald-50/60">
+          <CardContent className="flex items-center gap-3 py-3 text-xs text-emerald-900">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>
+              Automatically qualifying an incoming RFP & drafting a Hindsight-grounded proposal from your uploaded company data...
+            </span>
+          </CardContent>
+        </Card>
+      )}
+
+      {!loading && !autoSyncing && rfps.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <FileText className="mb-3 h-8 w-8 text-zinc-300" />

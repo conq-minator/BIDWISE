@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { generateStructured, isGroqConfigured } from "@/lib/groq";
+import { generateStructured, isLlmConfigured } from "@/lib/groq";
 import {
   retainBatchMemories,
   ensureAndRefreshMentalModels,
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     const pii = scanAndRedactPii(parsed.rawNotes, parsed.redactPii);
 
     let extracted: z.infer<typeof extractedDebriefsSchema>["items"] = [];
-    if (isGroqConfigured()) {
+    if (isLlmConfigured()) {
       const res = await generateStructured({
         schema: extractedDebriefsSchema,
         model: "primary",
