@@ -191,6 +191,18 @@ export default function ProposalStudioPage({
     }
   };
 
+  const persistActiveDraft = async (silent = false) => {
+    if (!activeDraft) return;
+    try {
+      await saveDraft(activeDraft);
+      if (!silent) toast.success("Proposal edits saved to Firebase");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save draft to Firebase"
+      );
+    }
+  };
+
   const handleRunDeviationAudit = async (sectionId: string, content: string) => {
     if (!activeWorkspace || !rfp || !hindsightDraft) return;
     setAuditingSection(sectionId);
@@ -440,12 +452,16 @@ export default function ProposalStudioPage({
                       variant="ghost"
                       size="sm"
                       className="h-7 text-xs text-zinc-600"
-                      onClick={() =>
+                      onClick={async () => {
+                        const wasEditing = Boolean(editingSections[section.section_id]);
                         setEditingSections((prev) => ({
                           ...prev,
                           [section.section_id]: !prev[section.section_id],
-                        }))
-                      }
+                        }));
+                        if (wasEditing) {
+                          await persistActiveDraft();
+                        }
+                      }}
                     >
                       {editingSections[section.section_id] ? (
                         <>
@@ -485,6 +501,7 @@ export default function ProposalStudioPage({
                       onChange={(e) =>
                         handleSectionEdit(section.section_id, e.target.value)
                       }
+                      onBlur={() => void persistActiveDraft(true)}
                       className="font-mono text-xs leading-relaxed text-zinc-800"
                     />
                   ) : (

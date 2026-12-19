@@ -172,9 +172,10 @@ export async function autoBootstrapOrUpdateProposal(params: {
       dealOwner:
         analyzeJson.matchScore?.recommended_bid_lead?.dealOwner ||
         synth.dealOwner ||
-        undefined,
+        "Sales Lead",
       leadEngineer:
-        analyzeJson.matchScore?.recommended_bid_lead?.leadEngineer || undefined,
+        analyzeJson.matchScore?.recommended_bid_lead?.leadEngineer ||
+        "Solutions Architect",
       rawText: synth.rawText,
       parsedRequirements: analyzeJson.parsedRequirements || [],
       matchScore: analyzeJson.matchScore,

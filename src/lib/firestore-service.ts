@@ -41,6 +41,22 @@ const COL = {
   ingestedDocs: "ingested_docs",
 } as const;
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export async function listAuthorizedWorkspaces(
   uid: string
 ): Promise<WorkspaceRecord[]> {
@@ -336,7 +352,7 @@ export async function listDeals(workspaceId: string): Promise<DealRecord[]> {
 
 export async function saveDeal(deal: DealRecord): Promise<void> {
   const db = getFirestoreDb();
-  await setDoc(doc(db, COL.deals, deal.id), deal);
+  await setDoc(doc(db, COL.deals, deal.id), stripUndefined(deal));
 }
 
 export async function saveDealsBatch(dealList: DealRecord[]): Promise<void> {
@@ -344,7 +360,7 @@ export async function saveDealsBatch(dealList: DealRecord[]): Promise<void> {
   const db = getFirestoreDb();
   const batch = writeBatch(db);
   for (const deal of dealList) {
-    batch.set(doc(db, COL.deals, deal.id), deal);
+    batch.set(doc(db, COL.deals, deal.id), stripUndefined(deal));
   }
   await batch.commit();
 }
@@ -370,7 +386,7 @@ export async function getRfp(rfpId: string): Promise<RfpRecord | null> {
 
 export async function saveRfp(rfp: RfpRecord): Promise<void> {
   const db = getFirestoreDb();
-  await setDoc(doc(db, COL.rfps, rfp.id), rfp);
+  await setDoc(doc(db, COL.rfps, rfp.id), stripUndefined(rfp));
 }
 
 // --- Drafts (Deterministic ID `${rfpId}_${mode}` for Cache-First Loading) ---
@@ -383,12 +399,13 @@ export async function getDraft(
   if (workspaceId) {
     const q = query(
       collection(db, COL.drafts),
-      where("workspaceId", "==", workspaceId),
-      where("rfpId", "==", rfpId),
-      where("mode", "==", mode)
+      where("workspaceId", "==", workspaceId)
     );
     const snap = await getDocs(q);
-    return snap.empty ? null : (snap.docs[0].data() as DraftRecord);
+    const match = snap.docs
+      .map((d) => d.data() as DraftRecord)
+      .find((d) => d.rfpId === rfpId && d.mode === mode);
+    return match || null;
   }
   const draftId = `${rfpId}_${mode}`;
   const snap = await getDoc(doc(db, COL.drafts, draftId));
@@ -398,7 +415,10 @@ export async function getDraft(
 export async function saveDraft(draft: DraftRecord): Promise<void> {
   const db = getFirestoreDb();
   const draftId = `${draft.rfpId}_${draft.mode}`;
-  await setDoc(doc(db, COL.drafts, draftId), { ...draft, id: draftId });
+  await setDoc(
+    doc(db, COL.drafts, draftId),
+    stripUndefined({ ...draft, id: draftId })
+  );
 }
 
 export async function listWorkspaceDrafts(
@@ -432,7 +452,7 @@ export async function listDebriefs(
 
 export async function saveDebrief(debrief: DebriefRecord): Promise<void> {
   const db = getFirestoreDb();
-  await setDoc(doc(db, COL.debriefs, debrief.id), debrief);
+  await setDoc(doc(db, COL.debriefs, debrief.id), stripUndefined(debrief));
 }
 
 // --- Ingested Docs ---
@@ -450,5 +470,5 @@ export async function listIngestedDocs(
 
 export async function saveIngestedDoc(docRec: IngestedDocRecord): Promise<void> {
   const db = getFirestoreDb();
-  await setDoc(doc(db, COL.ingestedDocs, docRec.id), docRec);
+  await setDoc(doc(db, COL.ingestedDocs, docRec.id), stripUndefined(docRec));
 }
