@@ -11,6 +11,8 @@ import {
   ChevronUp,
   ArrowRight,
   AlertCircle,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
@@ -36,17 +38,21 @@ export default function OrgAccessPage() {
 
   const [orgCode, setOrgCode] = useState("");
   const [passcode, setPasscode] = useState("");
+  const [showJoinPass, setShowJoinPass] = useState(false);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [showDemoHelper, setShowDemoHelper] = useState(false);
 
   // Create Org fields
   const [orgName, setOrgName] = useState("");
+  const [newOrgCode, setNewOrgCode] = useState("");
+  const [newOrgCodeEdited, setNewOrgCodeEdited] = useState(false);
   const [industry, setIndustry] = useState("FinTech, Enterprise SaaS");
   const [offerings, setOfferings] = useState(
     "Enterprise cloud architecture, security compliance, and managed delivery."
   );
   const [newPasscode, setNewPasscode] = useState("");
+  const [showNewPass, setShowNewPass] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createdCreds, setCreatedCreds] = useState<{
     orgCode: string;
@@ -121,6 +127,7 @@ export default function OrgAccessPage() {
       const ws = await createOrganizationWorkspace(
         {
           name: orgName,
+          orgCode: newOrgCode,
           offerings,
           targetIndustries: industry,
           typicalDealRange: "$100k - $500k",
@@ -195,16 +202,31 @@ export default function OrgAccessPage() {
                   <label className="mb-1 block text-xs font-medium text-zinc-700">
                     Passcode
                   </label>
-                  <Input
-                    type="password"
-                    required
-                    value={passcode}
-                    onChange={(e) => {
-                      setPasscode(e.target.value);
-                      setJoinError(null);
-                    }}
-                    placeholder="Enter organization passcode"
-                  />
+                  <div className="relative">
+                    <Input
+                      type={showJoinPass ? "text" : "password"}
+                      required
+                      value={passcode}
+                      onChange={(e) => {
+                        setPasscode(e.target.value);
+                        setJoinError(null);
+                      }}
+                      placeholder="Enter organization passcode"
+                      className="pr-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowJoinPass(!showJoinPass)}
+                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-700"
+                      aria-label={showJoinPass ? "Hide passcode" : "Show passcode"}
+                    >
+                      {showJoinPass ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {joinError && (
@@ -347,8 +369,34 @@ export default function OrgAccessPage() {
                     <Input
                       required
                       value={orgName}
-                      onChange={(e) => setOrgName(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOrgName(val);
+                        if (!newOrgCodeEdited) {
+                          const clean = val
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]/g, "")
+                            .slice(0, 6);
+                          setNewOrgCode(clean ? `ORG-${clean}-2026` : "");
+                        }
+                      }}
                       placeholder="e.g. Apex Cyber Defense"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">
+                      Project ID
+                    </label>
+                    <Input
+                      required
+                      minLength={3}
+                      value={newOrgCode}
+                      onChange={(e) => {
+                        setNewOrgCodeEdited(true);
+                        setNewOrgCode(e.target.value.toUpperCase());
+                      }}
+                      placeholder="e.g. ORG-APEX-2026"
+                      className="font-mono text-xs"
                     />
                   </div>
                   <div>
@@ -377,14 +425,29 @@ export default function OrgAccessPage() {
                     <label className="mb-1 block text-xs font-medium">
                       Set Organization Passcode
                     </label>
-                    <Input
-                      type="password"
-                      required
-                      minLength={4}
-                      value={newPasscode}
-                      onChange={(e) => setNewPasscode(e.target.value)}
-                      placeholder="Choose a passcode"
-                    />
+                    <div className="relative">
+                      <Input
+                        type={showNewPass ? "text" : "password"}
+                        required
+                        minLength={4}
+                        value={newPasscode}
+                        onChange={(e) => setNewPasscode(e.target.value)}
+                        placeholder="Choose a passcode"
+                        className="pr-9"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPass(!showNewPass)}
+                        className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-700"
+                        aria-label={showNewPass ? "Hide passcode" : "Show passcode"}
+                      >
+                        {showNewPass ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <Button type="submit" className="w-full" disabled={creating}>
                     {creating

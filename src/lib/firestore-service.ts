@@ -70,6 +70,7 @@ export async function createOrganizationWorkspace(
     targetIndustries: string;
     typicalDealRange: string;
     proposalVoice: string;
+    orgCode?: string;
     passcode: string;
     memoryBankId?: string;
     knowledgeBankId?: string;
@@ -87,7 +88,18 @@ export async function createOrganizationWorkspace(
   const suffix = Math.random().toString(36).slice(2, 6);
   const slug = `${slugBase}-${suffix}`;
   const id = `org-${slug}`;
-  const orgCode = generateOrgCode(params.name);
+  const orgCode = params.orgCode?.trim()
+    ? params.orgCode.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, "")
+    : generateOrgCode(params.name);
+  if (orgCode.length < 3) {
+    throw new Error("Project ID must be at least 3 characters.");
+  }
+  const existingCode = await getDoc(doc(db, COL.orgAccessCodes, orgCode));
+  if (existingCode.exists()) {
+    throw new Error(
+      `Project ID "${orgCode}" is already taken. Choose another Project ID or use Join Existing Organization.`
+    );
+  }
   const passcodeHash = await hashOrgPasscode(orgCode, params.passcode);
   const email = user.email || `guest-${user.uid.slice(0, 6)}@bidsight.local`;
   const now = new Date().toISOString();

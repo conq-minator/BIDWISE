@@ -14,6 +14,8 @@ import {
   MessageSquareText,
   Webhook,
   ArrowRight,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
@@ -74,13 +76,16 @@ export default function OnboardingPage() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Step 1: Company Identity + Passcode
+  // Step 1: Company Identity + Project ID + Passcode
   const [companyName, setCompanyName] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [projectIdEdited, setProjectIdEdited] = useState(false);
   const [offerings, setOfferings] = useState("");
   const [targetIndustries, setTargetIndustries] = useState("FinTech, Enterprise SaaS");
   const [typicalDealRange, setTypicalDealRange] = useState("$50k - $250k");
   const [proposalVoice, setProposalVoice] = useState("Concise Technical");
-  const [passcode, setPasscode] = useState("bidwise-team");
+  const [passcode, setPasscode] = useState("");
+  const [showPasscode, setShowPasscode] = useState(false);
   const [creatingWs, setCreatingWs] = useState(false);
   const [newOrgCreds, setNewOrgCreds] = useState<{
     orgCode: string;
@@ -136,6 +141,7 @@ export default function OnboardingPage() {
       const ws = await createOrganizationWorkspace(
         {
           name: companyName,
+          orgCode: projectId,
           offerings,
           targetIndustries,
           typicalDealRange,
@@ -457,27 +463,69 @@ export default function OnboardingPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreateWorkspace} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium">Company Name</label>
                   <Input
                     required
                     value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="e.g. NovaScale Systems"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCompanyName(val);
+                      if (!projectIdEdited) {
+                        const clean = val
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9]/g, "")
+                          .slice(0, 6);
+                        setProjectId(clean ? `ORG-${clean}-2026` : "");
+                      }
+                    }}
+                    placeholder="e.g. Aegis Cloud Security"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Project ID
+                  </label>
+                  <Input
+                    required
+                    minLength={3}
+                    value={projectId}
+                    onChange={(e) => {
+                      setProjectIdEdited(true);
+                      setProjectId(e.target.value.toUpperCase());
+                    }}
+                    placeholder="e.g. ORG-AEGIS-2026"
+                    className="font-mono text-xs"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium">
                     Organization Access Passcode
                   </label>
-                  <Input
-                    type="password"
-                    required
-                    minLength={4}
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                  />
+                  <div className="relative">
+                    <Input
+                      type={showPasscode ? "text" : "password"}
+                      required
+                      minLength={4}
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      placeholder="Choose a passcode"
+                      className="pr-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscode(!showPasscode)}
+                      className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-700"
+                      aria-label={showPasscode ? "Hide passcode" : "Show passcode"}
+                    >
+                      {showPasscode ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
               <div>
