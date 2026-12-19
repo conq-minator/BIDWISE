@@ -1,0 +1,9 @@
+COMPANY 3 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Aegis Cloud Security
+Project ID: ORG-AEGIS-2026
+Passcode: aegis-2026
+Core Offerings: Kubernetes runtime defense, Zero-Trust IAM micro-segmentation, automated SOC 2 Type II evidence pipelines, and 24/7 MDR.
+Target Industries: Cybersecurity, Enterprise SaaS, Defense Tech
+Typical Deal Range: $120k - $500k
+Proposal Voice: Zero-Trust Engineering & Executive Brief

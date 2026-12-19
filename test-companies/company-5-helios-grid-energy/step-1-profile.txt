@@ -1,0 +1,9 @@
+COMPANY 5 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Helios Grid Analytics
+Project ID: ORG-HELIOS-2026
+Passcode: helios-2026
+Core Offerings: Smart-grid telemetry ingestion, NERC CIP compliance automation, substation anomaly detection, and DER forecasting APIs.
+Target Industries: Energy, Utilities, CleanTech
+Typical Deal Range: $200k - $750k
+Proposal Voice: Regulatory & Engineering Precision

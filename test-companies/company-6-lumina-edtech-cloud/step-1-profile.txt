@@ -1,0 +1,9 @@
+COMPANY 6 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Lumina EdTech Cloud
+Project ID: ORG-LUMINA-2026
+Passcode: lumina-2026
+Core Offerings: LTI 1.3 LMS integrations, FERPA/COPPA student data isolation, adaptive assessment engines, and accessible WCAG 2.2 AA portals.
+Target Industries: EdTech, Higher Education, K-12 Districts
+Typical Deal Range: $60k - $220k
+Proposal Voice: Student-Privacy & Accessibility-First

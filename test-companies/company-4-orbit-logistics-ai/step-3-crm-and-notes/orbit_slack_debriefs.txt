@@ -1,0 +1,3 @@
+#wins-and-losses Slack Notes (Orbit Logistics AI):
+- Atlas Maritime ($450k WON vs Project44): Our 30-Day Single-Warehouse/Port Pilot with guaranteed >=12% ROI benchmark closed the deal cleanly.
+- EuroFreight ($110k LOST to SAP IBP): Never bid on sub-6-week legacy SAP ECC on-premise ABAP rewrites—margin killer.
