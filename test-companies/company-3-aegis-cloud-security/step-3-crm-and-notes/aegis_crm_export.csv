@@ -1,7 +1,0 @@
-Opportunity,Client,Industry,Value,Result,Competitor,Deal_Owner,Solutions_Arch,Close_Date
-K8s Runtime Mesh,Ironclad SaaS,Enterprise SaaS,320000,Won,,Devon Brooks,Tariq Ali,2026-07-19
-Zero-Trust IAM,Vertex Defense,Defense Tech,280000,Lost,Palo Alto Prisma,Chloe Bennett,Tariq Ali,2026-05-25
-SOC2 Evidence Bus,FinStack Cloud,FinTech,210000,Won,Wiz Security,Devon Brooks,Samira Khan,2026-08-12
-Container SIEM,OmniRetail,Enterprise SaaS,165000,Lost,CrowdStrike,Chloe Bennett,Samira Khan,2026-06-30
-FedRAMP Boundary,AeroGrid,Defense Tech,410000,Won,,Devon Brooks,Tariq Ali,2026-09-22
-API WAF Rollout,CloudPulse,Enterprise SaaS,140000,Lost,Cloudflare,Chloe Bennett,Samira Khan,2026-10-04

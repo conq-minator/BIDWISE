@@ -1,0 +1,3 @@
+After-Action Debriefs (Nexus GovCloud):
+- Civic Transport ($480k WON by David Cole vs Palantir Federal): Leading with FedRAMP High ATO control inheritance (82% NIST 800-53) and CLIN-based milestones beat Palantir on time-to-ATO.
+- Federal Maritime Port ($390k LOST by Tara Jenkins to Palantir Federal): Omitted shared-responsibility ATO matrix from Executive Summary.

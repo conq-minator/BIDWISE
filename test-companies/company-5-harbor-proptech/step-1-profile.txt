@@ -1,0 +1,9 @@
+COMPANY 5 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Harbor PropTech
+Project ID: ORG-HARBOR-2026
+Passcode: harbor-2026
+Core Offerings: Smart HVAC BMS edge telemetry (BACnet/Modbus), ESG carbon reporting, predictive chiller maintenance, and tenant energy billing.
+Target Industries: Real Estate, PropTech, Commercial Facilities
+Typical Deal Range: $80k - $280k
+Proposal Voice: ROI & ESG Payback Focused

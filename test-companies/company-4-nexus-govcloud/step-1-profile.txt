@@ -1,0 +1,9 @@
+COMPANY 4 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Nexus GovCloud
+Project ID: ORG-NEXUSGOV-2026
+Passcode: nexusgov-2026
+Core Offerings: FedRAMP High cloud migrations, CMMC Level 2 enclave hardening, Section 508 accessible portals, and zero-trust identity brokering.
+Target Industries: Government, Defense, Public Sector
+Typical Deal Range: $200k - $750k
+Proposal Voice: Authoritative Federal Compliance

@@ -1,0 +1,9 @@
+COMPANY 6 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Solaris AgriTech
+Project ID: ORG-SOLARIS-2026
+Passcode: solaris-2026
+Core Offerings: Offline-first LoRaWAN soil telemetry, satellite NDVI yield analytics, automated irrigation dispatch, and co-op ERP sync.
+Target Industries: AgriTech, Food Supply Chain, Sustainability
+Typical Deal Range: $70k - $240k
+Proposal Voice: Field-Reliable & Yield-Driven

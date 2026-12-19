@@ -1,0 +1,9 @@
+COMPANY 2 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Cobalt Retail Systems
+Project ID: ORG-COBALT-2026
+Passcode: cobalt-2026
+Core Offerings: Omnichannel POS orchestration, PCI-DSS v4.0 payment tokenization, real-time inventory sync, and zero-downtime store cutovers.
+Target Industries: Retail, E-Commerce, Consumer Brands
+Typical Deal Range: $90k - $350k
+Proposal Voice: Operations-Focused Commercial Pragmatism

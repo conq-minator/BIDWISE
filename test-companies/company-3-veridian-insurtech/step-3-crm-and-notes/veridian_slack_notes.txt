@@ -1,0 +1,3 @@
+Slack #wins-losses (Veridian InsurTech):
+- MutualShield P&C ($310k WON by Sophia Alverez vs Guidewire Cloud): Shadow-mode pilot on 5,000 historical claims plus DOI explainability logs overcame incumbent inertia.
+- Trident Auto ($175k LOST by Marcus Bell to Duck Creek): Proposed full cutover without human-in-the-loop escalation thresholds.

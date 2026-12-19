@@ -1,0 +1,9 @@
+COMPANY 1 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Strata BioMed AI
+Project ID: ORG-STRATA-2026
+Passcode: strata-2026
+Core Offerings: 21 CFR Part 11 eTMF automation, clinical trial patient matching, GxP cloud validation, and HL7 FHIR pipelines.
+Target Industries: Life Sciences, Biotech, Clinical Research
+Typical Deal Range: $150k - $500k
+Proposal Voice: Regulatory-First Clinical Precision

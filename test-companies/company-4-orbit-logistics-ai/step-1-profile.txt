@@ -1,9 +1,0 @@
-COMPANY 4 — STEP 1 PROFILE (Paste into /onboarding Step 1)
-------------------------------------------------------------
-Company Name: Orbit Logistics AI
-Project ID: ORG-ORBIT-2026
-Passcode: orbit-2026
-Core Offerings: Autonomous warehouse slotting, cold-chain IoT telemetry, real-time port ETA prediction, and NetSuite/SAP S/4HANA ERP connectors.
-Target Industries: Supply Chain, Logistics, Manufacturing
-Typical Deal Range: $150k - $600k
-Proposal Voice: ROI-Focused & Operational

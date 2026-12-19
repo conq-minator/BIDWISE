@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -32,6 +32,7 @@ import {
   listWorkspaceDrafts,
 } from "@/lib/firestore-service";
 import { autoBootstrapOrUpdateProposal } from "@/lib/auto-proposal";
+import { extractDroppedFiles } from "@/lib/drop-files";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -123,6 +124,18 @@ export default function OnboardingPage() {
   const [rawNotes, setRawNotes] = useState("");
   const [importingNotes, setImportingNotes] = useState(false);
 
+  useEffect(() => {
+    const preventWindowDrop = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("dragover", preventWindowDrop);
+    window.addEventListener("drop", preventWindowDrop);
+    return () => {
+      window.removeEventListener("dragover", preventWindowDrop);
+      window.removeEventListener("drop", preventWindowDrop);
+    };
+  }, []);
+
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -196,6 +209,8 @@ export default function OnboardingPage() {
       } else {
         toast.error(json.error || "Preview failed");
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "File preview failed");
     } finally {
       setPreviewingFiles(false);
     }
@@ -272,6 +287,8 @@ export default function OnboardingPage() {
       } else {
         toast.error(json.error || "CRM mapping failed");
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "CRM upload failed");
     } finally {
       setMappingCrm(false);
     }
@@ -657,45 +674,58 @@ export default function OnboardingPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDraggingFiles(true);
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDraggingFiles(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDraggingFiles(false);
-                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                  void processFiles(e.dataTransfer.files);
-                }
-              }}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+            <div
+              className={`relative flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
                 draggingFiles
                   ? "border-emerald-500 bg-emerald-50/70"
                   : "border-zinc-300 bg-zinc-50 hover:bg-zinc-100"
               }`}
             >
-              <Upload className="mb-2 h-6 w-6 text-zinc-400" />
-              <span className="text-sm font-medium text-zinc-800">
+              <Upload className="pointer-events-none mb-2 h-6 w-6 text-zinc-400" />
+              <span className="pointer-events-none text-sm font-medium text-zinc-800">
                 {previewingFiles
                   ? "Extracting text & scanning PII..."
-                  : "Drop or select multiple .pdf, .docx, .md, .txt, or .zip files"}
+                  : draggingFiles
+                  ? "Release to extract & scan files"
+                  : "Drop or select multiple .pdf, .docx, .md, .txt, or .zip files (or a folder)"}
               </span>
               <input
                 type="file"
                 multiple
                 accept=".pdf,.docx,.md,.txt,.zip"
-                className="hidden"
+                aria-label="Upload historical proposal documents"
+                className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                 onChange={handleFileDrop}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                  setDraggingFiles(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                  setDraggingFiles(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDraggingFiles(false);
+                }}
+                onDrop={async (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDraggingFiles(false);
+                  const dropped = await extractDroppedFiles(e.dataTransfer);
+                  if (dropped.length > 0) {
+                    await processFiles(dropped);
+                  } else {
+                    toast.error("No readable files found in drop — try dropping individual files or a .zip");
+                  }
+                }}
               />
-            </label>
+            </div>
 
             {previews.length > 0 && (
               <div className="space-y-3 overflow-x-auto">
@@ -856,45 +886,60 @@ export default function OnboardingPage() {
               </TabsList>
 
               <TabsContent value="crm" className="space-y-4">
-                <label
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setDraggingCrm(true);
-                  }}
-                  onDragLeave={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setDraggingCrm(false);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setDraggingCrm(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) {
-                      void processCrmFile(file);
-                    }
-                  }}
-                  className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed p-6 text-xs text-zinc-700 transition-colors ${
+                <div
+                  className={`relative flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed p-6 text-xs text-zinc-700 transition-colors ${
                     draggingCrm
                       ? "border-emerald-500 bg-emerald-50/70"
                       : "border-zinc-300 bg-zinc-50 hover:bg-zinc-100"
                   }`}
                 >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>
+                  <FileSpreadsheet className="pointer-events-none h-4 w-4" />
+                  <span className="pointer-events-none">
                     {mappingCrm
-                      ? "Auto-mapping columns with Groq..."
-                      : "Upload Salesforce / HubSpot / Custom .csv or .xlsx"}
+                      ? "Auto-mapping columns..."
+                      : draggingCrm
+                      ? "Release to auto-map CRM columns"
+                      : "Drop or upload Salesforce / HubSpot / Custom .csv or .xlsx"}
                   </span>
                   <input
                     type="file"
                     accept=".csv,.tsv,.xlsx,.xls"
-                    className="hidden"
+                    aria-label="Upload CRM CSV or Excel file"
+                    className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                     onChange={handleCrmUpload}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                      setDraggingCrm(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                      setDraggingCrm(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDraggingCrm(false);
+                    }}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDraggingCrm(false);
+                      const dropped = await extractDroppedFiles(e.dataTransfer);
+                      const csvOrXlsx =
+                        dropped.find((f) => /\.(csv|tsv|xlsx|xls)$/i.test(f.name)) ||
+                        dropped[0];
+                      if (csvOrXlsx) {
+                        await processCrmFile(csvOrXlsx);
+                      } else {
+                        toast.error("Drop a .csv, .tsv, or .xlsx CRM export file");
+                      }
+                    }}
                   />
-                </label>
+                </div>
 
                 {crmHeaders.length > 0 && (
                   <div className="space-y-3 rounded-md border border-zinc-200 p-4 text-xs">

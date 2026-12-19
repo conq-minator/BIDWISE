@@ -1,0 +1,9 @@
+COMPANY 3 — STEP 1 PROFILE (Paste into /onboarding Step 1)
+------------------------------------------------------------
+Company Name: Veridian InsurTech
+Project ID: ORG-VERIDIAN-2026
+Passcode: veridian-2026
+Core Offerings: AI claims FNOL triage, state DOI explainable underwriting logs, legacy policy admin API bridges, and SOC 2 Type II workflows.
+Target Industries: Insurance, InsurTech, Financial Services
+Typical Deal Range: $120k - $420k
+Proposal Voice: Audit-Ready Actuarial Clarity

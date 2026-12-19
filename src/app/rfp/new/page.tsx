@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { useWorkspace } from "@/components/workspace-context";
 import { DEMO_RFPS } from "@/lib/seed-data";
 import { listDeals, saveRfp } from "@/lib/firestore-service";
+import { extractDroppedFiles } from "@/lib/drop-files";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -84,9 +85,21 @@ export default function NewRfpPage() {
     }
   }, [searchParams, loadDemoRfp]);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useEffect(() => {
+    const preventWindowDrop = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("dragover", preventWindowDrop);
+    window.addEventListener("drop", preventWindowDrop);
+    return () => {
+      window.removeEventListener("dragover", preventWindowDrop);
+      window.removeEventListener("drop", preventWindowDrop);
+    };
+  }, []);
+
+  const [draggingRfpFile, setDraggingRfpFile] = useState(false);
+
+  const processRfpFile = async (file: File) => {
     const form = new FormData();
     form.append("files", file);
     try {
@@ -110,6 +123,13 @@ export default function NewRfpPage() {
     } catch {
       toast.error("File upload failed");
     }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processRfpFile(file);
+    e.target.value = "";
   };
 
   const handleAnalyze = async (e: React.FormEvent) => {
@@ -249,16 +269,54 @@ export default function NewRfpPage() {
                 <label className="mb-1 block text-xs font-medium text-zinc-700">
                   Upload RFP File (Optional)
                 </label>
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2.5 text-xs text-zinc-600 hover:bg-zinc-100">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Select .pdf, .docx, .md, or .txt</span>
+                <div
+                  className={`relative flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed px-3 py-2.5 text-xs text-zinc-600 transition-colors ${
+                    draggingRfpFile
+                      ? "border-emerald-500 bg-emerald-50/70"
+                      : "border-zinc-300 bg-zinc-50 hover:bg-zinc-100"
+                  }`}
+                >
+                  <Upload className="pointer-events-none h-3.5 w-3.5" />
+                  <span className="pointer-events-none">
+                    {draggingRfpFile ? "Release to extract RFP" : "Drop or select .pdf, .docx, .md, or .txt"}
+                  </span>
                   <input
                     type="file"
                     accept=".pdf,.docx,.md,.txt"
-                    className="hidden"
+                    aria-label="Upload RFP document"
+                    className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                     onChange={handleFileUpload}
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                      setDraggingRfpFile(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                      setDraggingRfpFile(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDraggingRfpFile(false);
+                    }}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDraggingRfpFile(false);
+                      const dropped = await extractDroppedFiles(e.dataTransfer);
+                      const file = dropped[0];
+                      if (file) {
+                        await processRfpFile(file);
+                      } else {
+                        toast.error("No readable RFP file found in drop");
+                      }
+                    }}
                   />
-                </label>
+                </div>
               </div>
 
               <div>

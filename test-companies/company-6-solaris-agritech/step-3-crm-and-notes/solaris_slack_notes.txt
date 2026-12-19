@@ -1,0 +1,3 @@
+Field Debriefs (Solaris AgriTech):
+- Heartland Grain Co-op ($195k WON by Carlos Rivera vs John Deere Ops): 30-day offline LoRaWAN caching + seasonal pre-planting/harvest billing won grower board approval.
+- SunValley Orchards ($150k LOST by Maya Brooks to John Deere Ops): Cloud-only architecture failed rural dead-zone stress test.

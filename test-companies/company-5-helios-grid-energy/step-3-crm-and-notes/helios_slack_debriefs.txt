@@ -1,3 +1,0 @@
-#wins-and-losses Slack Notes (Helios Grid Analytics):
-- WON: SunBelt Power ($310k by Maya Patel vs GE Vernova) — 21-Day Substation Shadow Pilot + OT/IT DMZ architecture in Section 1 won unanimous engineering approval.
-- LOST: TriState Electric ($160k by Derek Cole to Oracle Utilities) — Fixed-fee bid without NERC CIP compliance mapping or shadow pilot phase.

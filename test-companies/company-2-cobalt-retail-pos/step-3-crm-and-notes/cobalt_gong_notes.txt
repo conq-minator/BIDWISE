@@ -1,0 +1,3 @@
+Gong Call Debriefs (Cobalt Retail Systems):
+- Summit Sporting Goods ($165k WON by Rachel Bennett vs Adyen Partners): Offering a 10-store sandbox pilot outside holiday freeze and 99.99% SLA credits neutralized Adyen hardware discounting.
+- Harborline DutyFree ($125k LOST by Kevin Wu to Square Enterprise): Failed to include offline store-and-forward checkout architecture in Technical Architecture.
